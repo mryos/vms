@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta name="description" content="Cek Pesanan & Tracking Kedatangan Barang (PO / PR) - PT Etos Kreatif Indonesia">
+<meta name="description" content="Cek Pesanan & Tracking Progress (PR, PO, Invoice, Pembayaran, Kedatangan Barang) - PT Etos Kreatif Indonesia">
 <title>Cek Pesanan (PO / PR) · PT Etos Kreatif Indonesia</title>
 <link rel="icon" type="image/png" href="assets/logo-ethos.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -88,16 +88,16 @@ tailwind.config = {
     </header>
 
     <!-- ========== MAIN CONTENT ========== -->
-    <main class="mx-auto max-w-3xl w-full px-4 py-8 sm:py-12 flex-1">
+    <main class="mx-auto max-w-4xl w-full px-4 py-8 sm:py-10 flex-1">
 
         <!-- ========== KOTAK CEK NOMOR PO / PR ========== -->
-        <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs mb-5">
+        <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs mb-5 max-w-3xl mx-auto">
             <div class="text-center mb-5">
                 <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-2xl mb-3">
                     🚚
                 </div>
-                <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">Cek Progress Kedatangan Barang</h1>
-                <p class="text-xs sm:text-sm text-slate-500 mt-1">Masukkan <strong>Nomor PO</strong> atau <strong>Nomor PR</strong> Anda (ETOS, FHI, FH) untuk melacak status pengiriman.</p>
+                <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">Cek Progress Pesanan</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">Masukkan <strong>Nomor PO</strong> atau <strong>Nomor PR</strong> (ETOS, FHI, FH) untuk melihat posisi dokumen &amp; kedatangan barang.</p>
             </div>
 
             <form onsubmit="event.preventDefault(); searchOrder();" class="flex flex-col sm:flex-row gap-2">
@@ -120,7 +120,7 @@ tailwind.config = {
         </section>
 
         <!-- ========== PESAN STATUS / TIDAK DITEMUKAN ========== -->
-        <section id="trackingFeedbackSection" class="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-xs mb-5" style="display: none;">
+        <section id="trackingFeedbackSection" class="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-xs mb-5 max-w-3xl mx-auto" style="display: none;">
             <div id="feedbackIcon" class="text-2xl mb-1.5">🔍</div>
             <div id="feedbackTitle" class="text-sm font-bold text-slate-800">-</div>
             <div id="feedbackDesc" class="text-xs text-slate-500 mt-1">-</div>
@@ -128,16 +128,17 @@ tailwind.config = {
 
         <!-- ========== HASIL DETAIL TRACKING PAKET ========== -->
         <section id="trackingDetailSection" class="bg-white rounded-2xl border border-blue-200 p-5 sm:p-6 shadow-xs mb-5" style="display: none;">
-            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
+            <!-- Header Info + Posisi Divisi Saat Ini -->
+            <div class="flex flex-col md:flex-row md:items-start md:justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
                 <div class="min-w-0">
                     <div class="flex items-center gap-2 flex-wrap mb-1.5">
-                        <span id="detailStatusBadge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-sky-50 text-sky-700 border-sky-200">
-                            🚚 Dalam Proses
+                        <span id="detailPositionBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-sky-50 text-sky-700 border-sky-200">
+                            📍 Posisi: Procurement
                         </span>
                         <span id="detailEntityBadge" class="inline-flex items-center px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10.5px] font-bold">
                             ETOS
                         </span>
-                        <button type="button" id="detailPoBtn" onclick="copyPoOrPr()" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[11px] font-bold transition cursor-pointer" title="Salin Nomor">
+                        <button type="button" onclick="copyPoOrPr()" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[11px] font-bold transition cursor-pointer" title="Salin Nomor">
                             <span id="detailPoNum">-</span>
                             <span>📋</span>
                         </button>
@@ -149,21 +150,23 @@ tailwind.config = {
                         <span id="detailPrWrap" style="display:none;">📝 PR: <span id="detailPrNum" class="font-mono text-slate-700">-</span></span>
                     </div>
                 </div>
-                <div class="flex items-center gap-1.5 shrink-0">
+
+                <div class="flex flex-col sm:items-end gap-1.5 shrink-0">
+                    <span id="detailStatusSubBadge" class="text-xs font-bold text-slate-700"></span>
                     <button type="button" id="btnFollowUpWa" onclick="copyFollowUpMessage()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer">
-                        <span>💬 Follow-up WA</span>
+                        <span>💬 Salin Follow-up WA</span>
                     </button>
                 </div>
             </div>
 
-            <!-- 5-Step Tracking Paket -->
+            <!-- 6-Step Tracking (PR -> PO -> Invoice -> Bayar -> Barang Diterima -> Hand Over) -->
             <div class="w-full overflow-x-auto pb-2">
-                <div id="detailStepperContainer" class="flex items-start justify-between min-w-[540px] relative px-1 py-1">
+                <div id="detailStepperContainer" class="flex items-start justify-between min-w-[660px] relative px-1 py-1">
                     <!-- Rendered via JS -->
                 </div>
             </div>
 
-            <!-- Info Singkat -->
+            <!-- Info Singkat Bawah Stepper -->
             <div id="detailSummaryLine" class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap text-xs text-slate-600">
                 <!-- Rendered via JS -->
             </div>
