@@ -1,18 +1,18 @@
 // =====================================================
-// KONFIGURASI API SPREADSHEET
+// KONFIGURASI SPREADSHEET TRACKER (ETOS, FHI, FH)
 // =====================================================
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwtjtASgz_Pr-dY0woFBXYzHSGxk0-PHGmD4QpNgPT6zdsg8rJy-YLKx5EVflQvJ2gx4Q/exec';
+const TRACKER_SPREADSHEET_ID = '1gD-hsH3zzzF8Hn7cvkCsvBp6CQc-MFPOrAjtgBp7-hg';
+const TRACKER_SHEETS = [
+    { entity: 'ETOS', gid: '0' },
+    { entity: 'FHI', gid: '60480486' },
+    { entity: 'FH', gid: '1813251423' }
+];
 
 // =====================================================
 // STATE
 // =====================================================
-let enrichedOrders = [];
-let prByPoMap = {};
+let lastMatchedOrders = [];
 let selectedOrder = null;
-
-let isDataLoaded = false;
-let isLoadingData = false;
-let pendingSearchAfterLoad = false;
 
 let currentPin = '';
 let currentUserName = '';
@@ -26,7 +26,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initSessionInfo();
     initSearchInput();
     checkUrlQueryParams();
-    loadTrackingData(false);
 });
 
 function initSessionInfo() {
@@ -65,13 +64,13 @@ function initSessionInfo() {
 
 function checkUrlQueryParams() {
     const params = new URLSearchParams(window.location.search);
-    const poParam = params.get('po') || params.get('q');
+    const poParam = params.get('po') || params.get('pr') || params.get('q');
     if (poParam) {
         const input = document.getElementById('trackingSearchInput');
         const clearBtn = document.getElementById('clearSearchBtn');
         if (input) input.value = poParam.trim();
         if (clearBtn) clearBtn.style.display = 'block';
-        pendingSearchAfterLoad = true;
+        searchOrder();
     }
 }
 
@@ -102,163 +101,212 @@ function clearTrackingSearch() {
 
 function hideAllResultSections() {
     selectedOrder = null;
+    lastMatchedOrders = [];
     setDisplay('trackingFeedbackSection', 'none');
     setDisplay('trackingMultiMatchSection', 'none');
     setDisplay('trackingDetailSection', 'none');
 }
 
 // =====================================================
-// FETCH DATA FROM SPREADSHEET
+// QUERY LANGSUNG KE GOOGLE SHEETS (GVIZ) PER NOMOR PO/PR
 // =====================================================
-async function loadTrackingData(isManualRefresh) {
-    isLoadingData = true;
-    setSyncIndicator('amber', 'Menghubungkan ke data PO...');
-
-    try {
-        const url = currentPin
-            ? `${SCRIPT_URL}?pin=${encodeURIComponent(currentPin)}`
-            : SCRIPT_URL;
-        const resp = await fetch(url);
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
-
-        if (data.status === 'error' && currentPin) {
-            const fallbackResp = await fetch(SCRIPT_URL);
-            const fallbackData = await fallbackResp.json();
-            hydrateTrackingData(fallbackData);
-        } else {
-            hydrateTrackingData(data);
-        }
-
-        isDataLoaded = true;
-        const now = new Date();
-        const hh = String(now.getHours()).padStart(2, '0');
-        const mm = String(now.getMinutes()).padStart(2, '0');
-        setSyncIndicator('emerald', `Siap melacak · Sinkron ${hh}:${mm}`);
-
-        if (isManualRefresh) {
-            showToast('Data PO terbaru berhasil dimuat.');
-        }
-
-        if (pendingSearchAfterLoad) {
-            pendingSearchAfterLoad = false;
-            searchOrderByPo();
-        }
-    } catch (err) {
-        console.error('Gagal memuat data tracking PO:', err);
-        setSyncIndicator('rose', 'Gagal terhubung ke server');
-        if (pendingSearchAfterLoad) {
-            pendingSearchAfterLoad = false;
-            showFeedback('⚠️', 'Gagal Memuat Data', 'Tidak dapat terhubung ke server Spreadsheet. Klik "Muat Ulang Data" lalu coba lagi.');
-        }
-    } finally {
-        isLoadingData = false;
-    }
-}
-
-function setSyncIndicator(color, text) {
-    const dot = document.getElementById('syncDot');
-    const txt = document.getElementById('syncText');
-    if (dot) {
-        const cls = color === 'emerald'
-            ? 'bg-emerald-500'
-            : (color === 'rose' ? 'bg-rose-500' : 'bg-amber-400 animate-pulse');
-        dot.className = `w-1.5 h-1.5 rounded-full ${cls}`;
-    }
-    if (txt) txt.textContent = text;
-}
-
-function hydrateTrackingData(data) {
-    prByPoMap = {};
-    if (Array.isArray(data.prList)) {
-        data.prList.forEach(pr => {
-            if (pr.noPo) prByPoMap[normalizeKey(pr.noPo)] = pr;
-        });
-    }
-
-    let collected = [];
-    if (Array.isArray(data.allRawOrders) && data.allRawOrders.length > 0) {
-        collected = data.allRawOrders.slice();
-    } else if (data.periods) {
-        for (const pKey in data.periods) {
-            const pObj = data.periods[pKey];
-            if (pObj && Array.isArray(pObj.rawOrders)) {
-                pObj.rawOrders.forEach(o => {
-                    collected.push({ ...o, periode: o.periode || pObj.label || pKey });
-                });
-            }
-        }
-    }
-
-    enrichedOrders = collected.map((o, idx) => enrichOrderForTracking(o, idx));
-}
-
-// =====================================================
-// PENCARIAN KHUSUS BERDASARKAN NOMOR PO
-// =====================================================
-function searchOrderByPo() {
+async function searchOrder() {
     const input = document.getElementById('trackingSearchInput');
     const queryRaw = input ? input.value.trim() : '';
 
     if (!queryRaw) {
         hideAllResultSections();
-        showFeedback('📦', 'Masukkan Nomor PO', 'Ketik Nomor PO terlebih dahulu lalu tekan Lacak PO.');
+        showFeedback('📦', 'Masukkan Nomor PO / PR', 'Ketik Nomor PO atau Nomor PR terlebih dahulu lalu tekan Lacak.');
         if (input) input.focus();
         return;
     }
 
-    if (!isDataLoaded) {
-        pendingSearchAfterLoad = true;
+    const qClean = queryRaw.replace(/['"\\]/g, '').trim();
+    if (qClean.length < 5) {
         hideAllResultSections();
-        showFeedback('⏳', 'Sedang Mencari Pesanan...', `Mengambil data terbaru untuk No. PO "${queryRaw}"...`);
+        showFeedback('🔎', 'Nomor Terlalu Singkat', 'Masukkan Nomor PO atau Nomor PR yang lebih lengkap (minimal 5 karakter).');
         return;
     }
 
-    const qNorm = normalizeKey(queryRaw);
-
-    if (qNorm.length < 4) {
-        hideAllResultSections();
-        showFeedback('🔎', 'Nomor PO Terlalu Singkat', 'Masukkan Nomor PO yang lebih lengkap (minimal 4 karakter) untuk melacak pesanan.');
-        return;
-    }
-
-    // 1. Cari exact match pada No. PO
-    const exactMatches = enrichedOrders.filter(o => normalizeKey(o.poNum) === qNorm);
-    if (exactMatches.length === 1) {
-        displaySingleOrderDetail(exactMatches[0]);
-        return;
-    }
-    if (exactMatches.length > 1) {
-        // Satu No. PO bisa memiliki beberapa baris item barang/jasa
-        displayMultiMatchOptions(exactMatches, `Ditemukan ${exactMatches.length} item pada No. PO "${exactMatches[0].poNum}":`);
-        displaySingleOrderDetail(exactMatches[0], true);
-        return;
-    }
-
-    // 2. Cari partial match khusus di kolom No. PO
-    const partialMatches = enrichedOrders.filter(o => normalizeKey(o.poNum).includes(qNorm));
-
-    if (partialMatches.length === 0) {
-        hideAllResultSections();
-        showFeedback('📭', 'Nomor PO Tidak Ditemukan', `Tidak ada pesanan dengan Nomor PO "${queryRaw}". Periksa kembali penulisan No. PO Anda.`);
-        return;
-    }
-
-    if (partialMatches.length === 1) {
-        displaySingleOrderDetail(partialMatches[0]);
-        return;
-    }
-
-    // Cek jumlah No. PO unik agar tidak menampilkan list massal jika input terlalu umum (misal "2026" atau "PO/EKI")
-    const uniquePoCount = new Set(partialMatches.map(o => normalizeKey(o.poNum))).size;
-    if (uniquePoCount > 8) {
-        hideAllResultSections();
-        showFeedback('🔎', 'Nomor PO Belum Spesifik', `Kata kunci "${queryRaw}" cocok dengan terlalu banyak pesanan. Mohon masukkan Nomor PO yang lebih lengkap.`);
-        return;
-    }
-
+    setSearchLoading(true);
     hideAllResultSections();
-    displayMultiMatchOptions(partialMatches, `Ditemukan ${partialMatches.length} pesanan yang cocok, silakan pilih:`);
+
+    try {
+        const qLower = qClean.toLowerCase();
+        const tq = `select * where lower(T) contains '${qLower}' or lower(H) contains '${qLower}'`;
+
+        const results = await Promise.all(
+            TRACKER_SHEETS.map(sheet => fetchSheetMatches(sheet, tq))
+        );
+
+        const allMatches = results.flat().filter(o => o.poNum || o.prNum);
+
+        if (allMatches.length === 0) {
+            showFeedback('📭', 'Pesanan Tidak Ditemukan', `Tidak ditemukan data untuk "${queryRaw}" di sheet ETOS, FHI, maupun FH.`);
+            return;
+        }
+
+        // Prioritaskan exact match pada Nomor PO atau Nomor PR jika ada
+        const qNorm = normalizeKey(qClean);
+        const exactMatches = allMatches.filter(o =>
+            normalizeKey(o.poNum) === qNorm || normalizeKey(o.prNum) === qNorm
+        );
+
+        const matchesToUse = exactMatches.length > 0 ? exactMatches : allMatches;
+
+        // Cek jumlah pasangan (PO + PR) unik agar query umum (misal "2026/") tidak menampilkan list massal
+        const uniqueOrderKeys = new Set(matchesToUse.map(o => `${o.entity}__${normalizeKey(o.poNum)}__${normalizeKey(o.prNum)}`));
+        if (exactMatches.length === 0 && uniqueOrderKeys.size > 12) {
+            showFeedback('🔎', 'Nomor Belum Spesifik', `Kata kunci "${queryRaw}" cocok dengan terlalu banyak pesanan. Mohon masukkan Nomor PO atau PR yang lebih lengkap.`);
+            return;
+        }
+
+        lastMatchedOrders = matchesToUse.map((o, idx) => enrichOrderForTracking(o, idx));
+
+        if (lastMatchedOrders.length === 1) {
+            displaySingleOrderDetail(lastMatchedOrders[0], false);
+        } else if (uniqueOrderKeys.size === 1) {
+            // Satu PO/PR yang punya beberapa baris item barang
+            displaySingleOrderDetail(lastMatchedOrders[0], true);
+            displayMultiMatchOptions(
+                lastMatchedOrders,
+                `Pesanan ini memiliki ${lastMatchedOrders.length} item barang/jasa:`
+            );
+        } else {
+            // Beberapa PO/PR berbeda yang cocok (<= 12)
+            displayMultiMatchOptions(
+                lastMatchedOrders,
+                `Ditemukan ${lastMatchedOrders.length} hasil yang cocok, silakan pilih:`
+            );
+        }
+    } catch (err) {
+        console.error('Gagal melacak pesanan:', err);
+        showFeedback('⚠️', 'Gagal Mengakses Data Spreadsheet', 'Periksa koneksi internet Anda lalu coba klik Lacak kembali.');
+    } finally {
+        setSearchLoading(false);
+    }
+}
+
+async function fetchSheetMatches(sheetMeta, tq) {
+    const url = `https://docs.google.com/spreadsheets/d/${TRACKER_SPREADSHEET_ID}/gviz/tq?tqx=out:json&gid=${encodeURIComponent(sheetMeta.gid)}&headers=3&tq=${encodeURIComponent(tq)}`;
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status} on ${sheetMeta.entity}`);
+    const text = await resp.text();
+
+    const start = text.indexOf('{');
+    const end = text.lastIndexOf('}');
+    if (start === -1 || end === -1) return [];
+
+    const json = JSON.parse(text.slice(start, end + 1));
+    if (!json.table || !Array.isArray(json.table.rows)) return [];
+
+    return mapGvizTableToOrders(json.table, sheetMeta.entity);
+}
+
+function mapGvizTableToOrders(table, entityName) {
+    const cols = table.cols || [];
+    const colIdx = {
+        pemohon: findColIndex(cols, ['pemohon'], 'D'),
+        kantor: findColIndex(cols, ['kantor'], 'E'),
+        departemen: findColIndex(cols, ['departemen'], 'F'),
+        divisi: findColIndex(cols, ['divisi'], 'G'),
+        prNum: findColIndex(cols, ['nomor pr'], 'H'),
+        prDate: findColIndex(cols, ['tanggal create pr', 'tanggal dokumen'], 'I'),
+        deskripsi: findColIndex(cols, ['deskripsi pesanan'], 'J'),
+        qty: findColIndex(cols, ['qty'], 'L', ['realisasi']),
+        statusPesanan: findColIndex(cols, ['status pesanan'], 'N'),
+        prConfirmedDate: findColIndex(cols, ['tanggal pr confirmed'], 'O'),
+        rfqDate: findColIndex(cols, ['tanggal rfq'], 'R'),
+        quotationDate: findColIndex(cols, ['tanggal quotation'], 'S'),
+        poNum: findColIndex(cols, ['nomor po'], 'T'),
+        poDate: findColIndex(cols, ['tanggal po'], 'U', ['confirmed', 'due date']),
+        dueDatePo: findColIndex(cols, ['due date po'], 'V'),
+        poConfirmedDate: findColIndex(cols, ['tanggal po confirmed'], 'W'),
+        poSentDate: findColIndex(cols, ['po sent to vendor'], 'X'),
+        receivedDate: findColIndex(cols, ['tanggal barang diterima', 'jasa selesai'], 'AB'),
+        targetDoVendor: findColIndex(cols, ['target do vendor'], 'AC'),
+        predikatDo: findColIndex(cols, ['predikat do vendor'], 'AE'),
+        realisasiBarang: findColIndex(cols, ['realisasi nama barang'], 'AI'),
+        qtyRealisasi: findColIndex(cols, ['qty realisasi'], 'AK'),
+        vendor: findColIndex(cols, ['vendor'], 'AS', ['target do', 'predikat do', 'sent to', 'approval']),
+        penerima: findColIndex(cols, ['penerima'], 'AT'),
+        keterangan: findColIndex(cols, ['keterangan'], 'AY'),
+        handOverDate: findColIndex(cols, ['tanggal hand over', 'hand over'], 'AZ')
+    };
+
+    const getCellText = (row, idx) => {
+        if (idx < 0 || !row.c || !row.c[idx]) return '';
+        const cell = row.c[idx];
+        if (cell.f !== undefined && cell.f !== null && String(cell.f).trim() !== '') {
+            return String(cell.f).trim();
+        }
+        if (cell.v === undefined || cell.v === null) return '';
+        const raw = String(cell.v).trim();
+        // Tangani format Date(YYYY,M,D) dari Google Visualization API bila tidak memiliki .f
+        const gvizDate = raw.match(/^Date\((\d{4}),\s*(\d{1,2}),\s*(\d{1,2})\)/);
+        if (gvizDate) {
+            const d = new Date(parseInt(gvizDate[1], 10), parseInt(gvizDate[2], 10), parseInt(gvizDate[3], 10));
+            return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+        }
+        return raw;
+    };
+
+    return table.rows.map(row => {
+        const realisasiProd = getCellText(row, colIdx.realisasiBarang);
+        const deskripsiProd = getCellText(row, colIdx.deskripsi);
+        return {
+            entity: entityName,
+            pemohon: getCellText(row, colIdx.pemohon),
+            kantor: getCellText(row, colIdx.kantor),
+            departemen: getCellText(row, colIdx.departemen),
+            divisi: getCellText(row, colIdx.divisi),
+            prNum: getCellText(row, colIdx.prNum),
+            prDate: getCellText(row, colIdx.prDate),
+            product: realisasiProd || deskripsiProd || 'Barang / Jasa',
+            qty: getCellText(row, colIdx.qtyRealisasi) || getCellText(row, colIdx.qty),
+            statusPesanan: getCellText(row, colIdx.statusPesanan),
+            prConfirmedDate: getCellText(row, colIdx.prConfirmedDate),
+            rfqDate: getCellText(row, colIdx.rfqDate),
+            quotationDate: getCellText(row, colIdx.quotationDate),
+            poNum: getCellText(row, colIdx.poNum),
+            poDate: getCellText(row, colIdx.poDate),
+            dueDatePo: getCellText(row, colIdx.dueDatePo),
+            poConfirmedDate: getCellText(row, colIdx.poConfirmedDate),
+            poSentDate: getCellText(row, colIdx.poSentDate),
+            receivedDate: getCellText(row, colIdx.receivedDate),
+            targetDoVendor: getCellText(row, colIdx.targetDoVendor),
+            predikatDo: getCellText(row, colIdx.predikatDo),
+            vendor: getCellText(row, colIdx.vendor),
+            penerima: getCellText(row, colIdx.penerima),
+            keterangan: getCellText(row, colIdx.keterangan),
+            handOverDate: getCellText(row, colIdx.handOverDate)
+        };
+    });
+}
+
+function findColIndex(cols, keywords, fallbackId, excludeKeywords = []) {
+    // 1. Cari berdasarkan label kolom (case-insensitive)
+    for (let i = 0; i < cols.length; i++) {
+        const lbl = (cols[i].label || '').toLowerCase().trim();
+        if (!lbl) continue;
+        if (excludeKeywords.some(ex => lbl.includes(ex))) continue;
+        if (keywords.some(kw => lbl.includes(kw))) return i;
+    }
+    // 2. Fallback berdasarkan ID huruf kolom (contoh: 'T', 'H', 'AB')
+    if (fallbackId) {
+        const idxById = cols.findIndex(c => (c.id || '').toUpperCase() === fallbackId.toUpperCase());
+        if (idxById !== -1) return idxById;
+    }
+    return -1;
+}
+
+function setSearchLoading(isLoading) {
+    const btn = document.getElementById('btnLacakPo');
+    const icon = document.getElementById('btnLacakIcon');
+    const txt = document.getElementById('btnLacakText');
+    if (btn) btn.disabled = isLoading;
+    if (icon) icon.textContent = isLoading ? '⏳' : '🔍';
+    if (txt) txt.textContent = isLoading ? 'Melacak...' : 'Lacak';
 }
 
 function showFeedback(icon, title, desc) {
@@ -273,33 +321,38 @@ function displayMultiMatchOptions(orders, titleText) {
     const listEl = document.getElementById('multiMatchList');
     if (!listEl) return;
 
-    listEl.innerHTML = orders.map(o => `
-        <button type="button" onclick="selectFromMatches('${escAttr(o._key)}')" class="w-full text-left py-2.5 px-2 hover:bg-blue-50/70 rounded-lg flex items-center justify-between gap-3 transition cursor-pointer">
+    listEl.innerHTML = orders.map(o => {
+        const isSel = selectedOrder && selectedOrder._key === o._key;
+        const mainNum = o.poNum || o.prNum || '-';
+        return `
+        <button type="button" onclick="selectFromMatches('${escAttr(o._key)}')" class="w-full text-left py-2.5 px-2.5 ${isSel ? 'bg-blue-50/80' : 'hover:bg-slate-50'} rounded-lg flex items-center justify-between gap-3 transition cursor-pointer">
             <div class="min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
-                    <span class="font-mono font-bold text-blue-700 text-xs">${esc(o.poNum)}</span>
-                    <span class="text-[10.5px] font-semibold text-slate-400">${esc(o.periode || '-')}</span>
+                    <span class="px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 text-[10px] font-bold">${esc(o.entity)}</span>
+                    <span class="font-mono font-bold text-blue-700 text-xs">${esc(mainNum)}</span>
+                    ${o.qty ? `<span class="text-[10.5px] text-slate-400">Qty: ${esc(o.qty)}</span>` : ''}
                 </div>
-                <div class="text-xs font-semibold text-slate-800 truncate mt-0.5">${esc(o.product || '-')}</div>
-                <div class="text-[11px] text-slate-500 truncate">${esc(o.vendor || '-')}</div>
+                <div class="text-xs font-semibold text-slate-800 truncate mt-0.5">${esc(o.product)}</div>
+                <div class="text-[11px] text-slate-500 truncate">${esc(o.vendor || (o.pemohon ? 'Pemohon: ' + o.pemohon : '-'))}</div>
             </div>
             <span class="shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-bold border ${o._badgeClass}">
                 ${esc(o._statusLabel)}
             </span>
-        </button>
-    `).join('');
+        </button>`;
+    }).join('');
 
     setDisplay('trackingMultiMatchSection', 'block');
 }
 
 function selectFromMatches(orderKey) {
-    const order = enrichedOrders.find(o => o._key === orderKey);
+    const order = lastMatchedOrders.find(o => o._key === orderKey);
     if (!order) return;
     displaySingleOrderDetail(order, true);
+    displayMultiMatchOptions(lastMatchedOrders, document.getElementById('multiMatchTitle')?.textContent || 'Item pesanan:');
 }
 
 // =====================================================
-// TRACKING LOGIC & DATE HELPERS
+// LOGIKA TRACKING 5 TAHAP (PR -> PO -> PENGIRIMAN -> GUDANG -> HAND OVER)
 // =====================================================
 function normalizeKey(str) {
     return (str || '').toString().trim().toLowerCase().replace(/\s+/g, '');
@@ -310,14 +363,17 @@ function parseDateSafe(val) {
     const s = val.toString().trim();
     if (!s || s === '-' || s.toLowerCase().includes('belum')) return null;
 
-    const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-    if (iso) {
-        const d = new Date(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
-        return isNaN(d.getTime()) ? null : d;
-    }
+    // DD/MM/YYYY atau DD-MM-YYYY (format utama di spreadsheet)
     const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
     if (dmy) {
         const d = new Date(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
+        return isNaN(d.getTime()) ? null : d;
+    }
+
+    // YYYY-MM-DD
+    const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (iso) {
+        const d = new Date(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
         return isNaN(d.getTime()) ? null : d;
     }
 
@@ -328,98 +384,100 @@ function parseDateSafe(val) {
 }
 
 function formatDateId(val) {
-    if (!val || val === '-' || val === 'Belum Diterima') return val || '-';
+    if (!val || val === '-') return '-';
     const d = parseDateSafe(val);
     if (!d) return val.toString();
     return `${d.getDate()} ${MONTHS_ID[d.getMonth()]} ${d.getFullYear()}`;
-}
-
-function extractOrderDateFallback(order) {
-    if (order.orderDate && order.orderDate !== '-') return order.orderDate;
-    if (order.poNum) {
-        const m = order.poNum.toString().match(/(20\d{2})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
-        if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
-    }
-    return '-';
 }
 
 function enrichOrderForTracking(order, index) {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const effStr = (order.effectiveDate || '').toString().trim();
-    const isDelivered = Boolean(effStr && effStr !== '-' && !effStr.toLowerCase().includes('belum'));
-    const expDateObj = parseDateSafe(order.expectedDate);
-    const effDateObj = isDelivered ? parseDateSafe(effStr) : null;
-    const orderDateStr = extractOrderDateFallback(order);
-    const shippedStr = (order.shippedDate && order.shippedDate !== '-') ? order.shippedDate : '';
-    const trackingStatusRaw = (order.trackingStatus || '').toString().trim();
-    const trackingNo = (order.trackingNo || '').toString().trim();
+    const hasHandOver = Boolean(order.handOverDate && order.handOverDate !== '-');
+    const hasReceived = Boolean(order.receivedDate && order.receivedDate !== '-');
+    const hasPo = Boolean(order.poNum && order.poNum !== '-');
 
-    let state = 'transit';
-    let currentStep = 3; // 1=PO Dibuat, 2=Diproses Vendor, 3=Dalam Pengiriman, 4=Barang Diterima
-    let statusLabel = 'Dalam Pengiriman';
+    const estStr = (order.targetDoVendor && order.targetDoVendor !== '-')
+        ? order.targetDoVendor
+        : (order.dueDatePo && order.dueDatePo !== '-' ? order.dueDatePo : '');
+    const estDateObj = parseDateSafe(estStr);
+    const receivedDateObj = hasReceived ? parseDateSafe(order.receivedDate) : null;
+
+    let state = 'process'; // 'handover' | 'delivered-ontime' | 'delivered-late' | 'overdue' | 'transit' | 'pr-only'
+    let currentStep = 1; // 1=PR, 2=PO Terbit, 3=Pengiriman/Estimasi, 4=Diterima Gudang, 5=Hand Over
+    let statusLabel = order.statusPesanan || 'Dalam Proses';
     let badgeClass = 'bg-sky-50 text-sky-700 border-sky-200';
     let delayDays = 0;
     let remainingDays = null;
 
-    if (isDelivered) {
+    if (hasHandOver) {
+        currentStep = 5;
+        state = 'handover';
+        statusLabel = 'Selesai · Hand Over';
+        badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    } else if (hasReceived) {
         currentStep = 4;
-        if (expDateObj && effDateObj) {
-            delayDays = Math.round((effDateObj - expDateObj) / 86400000);
+        if (estDateObj && receivedDateObj) {
+            delayDays = Math.round((receivedDateObj - estDateObj) / 86400000);
         }
-        if (delayDays > 0 || (order.status || '').toLowerCase().includes('terlambat')) {
+        const isLatePredikat = (order.predikatDo || '').toLowerCase().includes('over');
+        if (delayDays > 0 || isLatePredikat) {
             state = 'delivered-late';
-            statusLabel = delayDays > 0 ? `Diterima Terlambat (+${delayDays}h)` : 'Diterima Terlambat';
+            statusLabel = delayDays > 0 ? `Diterima Gudang (+${delayDays}h)` : 'Diterima Gudang (Over SLA)';
             badgeClass = 'bg-amber-50 text-amber-800 border-amber-200';
         } else {
             state = 'delivered-ontime';
-            statusLabel = 'Diterima Tepat Waktu';
+            statusLabel = 'Diterima Gudang';
             badgeClass = 'bg-emerald-50 text-emerald-700 border-emerald-200';
         }
-    } else if (expDateObj) {
-        const diffToExp = Math.round((expDateObj - today) / 86400000);
-        if (diffToExp < 0) {
-            state = 'overdue';
-            delayDays = Math.abs(diffToExp);
-            currentStep = 3;
-            statusLabel = `Terlambat ${delayDays} Hari`;
-            badgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
+    } else if (hasPo) {
+        if (estDateObj) {
+            const diffToEst = Math.round((estDateObj - today) / 86400000);
+            if (diffToEst < 0) {
+                state = 'overdue';
+                delayDays = Math.abs(diffToEst);
+                currentStep = 3;
+                statusLabel = `Terlambat ${delayDays} Hari`;
+                badgeClass = 'bg-rose-50 text-rose-700 border-rose-200';
+            } else {
+                state = 'transit';
+                remainingDays = diffToEst;
+                currentStep = 3;
+                statusLabel = diffToEst === 0 ? 'Dijadwalkan Tiba Hari Ini' : 'Dalam Pengiriman';
+                badgeClass = 'bg-sky-50 text-sky-700 border-sky-200';
+            }
         } else {
             state = 'transit';
-            remainingDays = diffToExp;
-            const hasShippedSignal = Boolean(shippedStr || trackingNo || trackingStatusRaw.toLowerCase().includes('kirim'));
-            currentStep = hasShippedSignal ? 3 : 2;
-            statusLabel = hasShippedSignal ? 'Dalam Pengiriman' : 'Diproses Vendor';
+            currentStep = (order.poSentDate || order.poConfirmedDate) ? 3 : 2;
+            statusLabel = order.statusPesanan || 'PO Diproses';
             badgeClass = 'bg-sky-50 text-sky-700 border-sky-200';
         }
     } else {
-        state = 'transit';
-        currentStep = (shippedStr || trackingNo) ? 3 : 2;
-        statusLabel = trackingStatusRaw || 'Dalam Proses';
-        badgeClass = 'bg-slate-100 text-slate-700 border-slate-200';
+        state = 'pr-only';
+        currentStep = 1;
+        statusLabel = order.statusPesanan || 'Proses PR / RFQ';
+        badgeClass = 'bg-indigo-50 text-indigo-700 border-indigo-200';
     }
-
-    const linkedPr = prByPoMap[normalizeKey(order.poNum)] || null;
 
     return {
         ...order,
-        _key: `${order.poNum || 'PO'}__${order.periode || ''}__${index}`,
-        _orderDateStr: orderDateStr,
-        _shippedStr: shippedStr,
-        _isDelivered: isDelivered,
+        _key: `${order.entity}__${order.poNum || order.prNum}__${index}`,
+        _hasHandOver: hasHandOver,
+        _hasReceived: hasReceived,
+        _hasPo: hasPo,
+        _estStr: estStr,
         _state: state,
         _currentStep: currentStep,
         _statusLabel: statusLabel,
         _badgeClass: badgeClass,
         _delayDays: delayDays,
-        _remainingDays: remainingDays,
-        _linkedPr: linkedPr
+        _remainingDays: remainingDays
     };
 }
 
 // =====================================================
-// TAMPILAN DETAIL TRACKING PAKET (4 LANGKAH)
+// RENDER DETAIL TRACKING
 // =====================================================
 function displaySingleOrderDetail(order, keepMultiMatchOpen) {
     selectedOrder = order;
@@ -432,33 +490,46 @@ function displaySingleOrderDetail(order, keepMultiMatchOpen) {
     const badgeEl = document.getElementById('detailStatusBadge');
     if (badgeEl) {
         badgeEl.className = `inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${order._badgeClass}`;
-        const icon = order._isDelivered ? '✅' : (order._state === 'overdue' ? '🚨' : '🚚');
+        const icon = (order._hasHandOver || order._hasReceived)
+            ? '✅'
+            : (order._state === 'overdue' ? '🚨' : (order._hasPo ? '🚚' : '📝'));
         badgeEl.textContent = `${icon} ${order._statusLabel}`;
     }
 
-    setText('detailPeriodBadge', order.periode || '-');
-    setText('detailPoNum', order.poNum || '-');
-    setText('detailProduct', order.product || 'Pengadaan Barang/Jasa');
-    setText('detailVendor', order.vendor || '-');
+    setText('detailEntityBadge', order.entity || 'ETOS');
+    setText('detailPoNum', order.poNum || order.prNum || '-');
+    setText('detailProduct', order.qty ? `${order.product} (${order.qty} unit)` : order.product);
+
+    const vendorWrap = document.getElementById('detailVendorWrap');
+    if (vendorWrap) {
+        vendorWrap.style.display = order.vendor ? 'inline' : 'none';
+        setText('detailVendor', order.vendor || '-');
+    }
+
+    const pemohonWrap = document.getElementById('detailPemohonWrap');
+    if (pemohonWrap) {
+        if (order.pemohon) {
+            pemohonWrap.style.display = 'inline';
+            const loc = [order.departemen, order.kantor].filter(Boolean).join(' · ');
+            setText('detailPemohon', loc ? `${order.pemohon} (${loc})` : order.pemohon);
+        } else {
+            pemohonWrap.style.display = 'none';
+        }
+    }
 
     const prWrap = document.getElementById('detailPrWrap');
     if (prWrap) {
-        if (order._linkedPr) {
+        if (order.prNum && order.poNum) {
             prWrap.style.display = 'inline';
-            setText('detailPrInfo', `${order._linkedPr.noPr} (${order._linkedPr.pemohon || '-'})`);
+            setText('detailPrNum', order.prNum);
         } else {
             prWrap.style.display = 'none';
         }
     }
 
-    const penilaiWrap = document.getElementById('detailPenilaiWrap');
-    if (penilaiWrap) {
-        if (order.penilai) {
-            penilaiWrap.style.display = 'inline';
-            setText('detailPenilai', order.penilai);
-        } else {
-            penilaiWrap.style.display = 'none';
-        }
+    const waBtn = document.getElementById('btnFollowUpWa');
+    if (waBtn) {
+        waBtn.style.display = order._hasPo ? 'inline-flex' : 'none';
     }
 
     renderTrackingStepper(order);
@@ -469,36 +540,48 @@ function renderTrackingStepper(order) {
     const container = document.getElementById('detailStepperContainer');
     if (!container) return;
 
+    const poDateDisplay = order.poSentDate || order.poDate || order.poConfirmedDate || '';
+
     const steps = [
         {
             step: 1,
-            icon: '📄',
-            title: 'PO Dibuat',
-            date: order._orderDateStr !== '-' ? formatDateId(order._orderDateStr) : (order.periode || '-')
+            icon: '📝',
+            title: 'PR Dibuat',
+            date: order.prDate ? formatDateId(order.prDate) : (order.prConfirmedDate ? formatDateId(order.prConfirmedDate) : '-')
         },
         {
             step: 2,
-            icon: '🏭',
-            title: 'Diproses Vendor',
-            date: order._shippedStr ? `Kirim ${formatDateId(order._shippedStr)}` : (order._currentStep >= 2 ? 'Aktif' : '-')
+            icon: '📄',
+            title: order._hasPo ? 'PO Terbit' : 'RFQ / PO',
+            date: poDateDisplay ? formatDateId(poDateDisplay) : (order.quotationDate ? `Quot ${formatDateId(order.quotationDate)}` : 'Menunggu PO')
         },
         {
             step: 3,
             icon: '🚚',
             title: order._state === 'overdue' ? 'Pengiriman Terlambat' : 'Estimasi Tiba',
-            date: order.expectedDate !== '-' ? formatDateId(order.expectedDate) : '-'
+            date: order._estStr ? formatDateId(order._estStr) : (order._hasPo ? 'Proses Vendor' : '-')
         },
         {
             step: 4,
             icon: '📦',
-            title: 'Barang Diterima',
-            date: order._isDelivered ? formatDateId(order.effectiveDate) : 'Belum Diterima'
+            title: 'Diterima Gudang',
+            date: order._hasReceived ? formatDateId(order.receivedDate) : 'Belum Diterima'
+        },
+        {
+            step: 5,
+            icon: '🤝',
+            title: 'Hand Over',
+            date: order._hasHandOver
+                ? formatDateId(order.handOverDate)
+                : (order.penerima && order._hasReceived ? `Ke ${order.penerima.split('\n')[0]}` : 'Belum Hand Over')
         }
     ];
 
     container.innerHTML = steps.map((st, idx) => {
-        const isDone = order._isDelivered ? true : st.step < order._currentStep;
-        const isCurrent = !order._isDelivered && st.step === order._currentStep;
+        const isDone = order._hasHandOver
+            ? true
+            : (order._hasReceived ? st.step <= 4 : st.step < order._currentStep);
+        const isCurrent = !order._hasHandOver && !order._hasReceived && st.step === order._currentStep;
         const isLast = idx === steps.length - 1;
 
         let circleClass = 'bg-white border-2 border-slate-200 text-slate-400';
@@ -526,7 +609,7 @@ function renderTrackingStepper(order) {
                 ${isDone ? '✓' : st.icon}
             </div>
             <div class="mt-1.5 text-[11px] font-bold ${titleClass}">${esc(st.title)}</div>
-            <div class="text-[10.5px] font-medium mt-0.5 ${isCurrent && order._state === 'overdue' ? 'text-rose-600' : 'text-slate-500'}">${esc(st.date)}</div>
+            <div class="text-[10.5px] font-medium mt-0.5 ${isCurrent && order._state === 'overdue' ? 'text-rose-600' : 'text-slate-500'} truncate max-w-[115px]" title="${esc(st.date)}">${esc(st.date)}</div>
         </div>`;
     }).join('');
 }
@@ -536,40 +619,46 @@ function renderTrackingSummaryLine(order) {
     if (!el) return;
 
     const parts = [];
-    if (order._state === 'overdue') {
-        parts.push(`<span class="text-rose-600 font-semibold">⚠️ Melewati estimasi kedatangan (${order._delayDays} hari). Perlu follow-up ke vendor.</span>`);
+    if (order._hasHandOver) {
+        parts.push(`<span class="text-emerald-700 font-semibold">✅ Sudah Hand Over pada ${formatDateId(order.handOverDate)}${order.penerima ? ` kepada ${esc(order.penerima.replace(/\n+/g, ', '))}` : ''}.</span>`);
+    } else if (order._hasReceived) {
+        parts.push(`<span class="text-emerald-700 font-semibold">📦 Barang sudah diterima gudang pada ${formatDateId(order.receivedDate)}${order.penerima ? ` (Penerima: ${esc(order.penerima.replace(/\n+/g, ', '))})` : ''}.</span>`);
+    } else if (order._state === 'overdue') {
+        parts.push(`<span class="text-rose-600 font-semibold">⚠️ Melewati target kedatangan (${order._delayDays} hari). Perlu follow-up ke vendor.</span>`);
     } else if (order._state === 'transit' && order._remainingDays !== null) {
-        parts.push(`<span class="text-sky-700 font-semibold">${order._remainingDays === 0 ? '📍 Dijadwalkan tiba hari ini.' : `⏳ Estimasi tiba dalam ${order._remainingDays} hari lagi.`}</span>`);
-    } else if (order._state === 'delivered-ontime') {
-        parts.push(`<span class="text-emerald-700 font-semibold">🎉 Barang diterima tepat waktu pada ${formatDateId(order.effectiveDate)}.</span>`);
-    } else if (order._state === 'delivered-late') {
-        parts.push(`<span class="text-amber-700 font-semibold">🟠 Barang diterima pada ${formatDateId(order.effectiveDate)} (selisih +${order._delayDays} hari dari estimasi).</span>`);
+        parts.push(`<span class="text-sky-700 font-semibold">${order._remainingDays === 0 ? '📍 Dijadwalkan tiba hari ini.' : `⏳ Estimasi tiba dalam ${order._remainingDays} hari lagi (${formatDateId(order._estStr)}).`}</span>`);
+    } else if (order.statusPesanan) {
+        parts.push(`<span class="text-indigo-700 font-semibold">📌 Status: ${esc(order.statusPesanan)}</span>`);
     }
 
-    if (order.trackingNo) parts.push(`<span class="font-mono text-slate-600">Resi: <strong>${esc(order.trackingNo)}</strong></span>`);
-    if (order.notes) parts.push(`<span class="text-slate-600">Catatan: ${esc(order.notes)}</span>`);
+    if (order.keterangan) {
+        parts.push(`<span class="text-slate-600">Catatan: ${esc(order.keterangan)}</span>`);
+    }
 
-    el.innerHTML = parts.join('') || '<span class="text-slate-400">Status pengadaan tercatat di spreadsheet.</span>';
+    el.innerHTML = parts.join('') || '<span class="text-slate-400">Data tercatat di sistem monitoring pengadaan.</span>';
 }
 
 // =====================================================
 // CLIPBOARD & HELPERS
 // =====================================================
-function copySelectedPoNumber() {
+function copyPoOrPr() {
     if (!selectedOrder) return;
-    copyTextToClipboard(selectedOrder.poNum, `Nomor PO "${selectedOrder.poNum}" disalin.`);
+    const val = selectedOrder.poNum || selectedOrder.prNum;
+    if (!val) return;
+    copyTextToClipboard(val, `Nomor "${val}" berhasil disalin.`);
 }
 
 function copyFollowUpMessage() {
     if (!selectedOrder) return;
 
-    const statusInfo = selectedOrder._isDelivered
-        ? `telah diterima pada ${formatDateId(selectedOrder.effectiveDate)}`
+    const statusInfo = selectedOrder._hasReceived
+        ? `telah diterima pada ${formatDateId(selectedOrder.receivedDate)}`
         : (selectedOrder._state === 'overdue'
-            ? `sudah melewati estimasi kedatangan (${formatDateId(selectedOrder.expectedDate)}, terlambat ${selectedOrder._delayDays} hari) dan belum diterima`
-            : `memiliki estimasi kedatangan pada ${formatDateId(selectedOrder.expectedDate)}`);
+            ? `telah melewati target kedatangan (${formatDateId(selectedOrder._estStr)}, terlambat ${selectedOrder._delayDays} hari) dan belum diterima gudang`
+            : (selectedOrder._estStr ? `memiliki target kedatangan pada ${formatDateId(selectedOrder._estStr)}` : 'sedang dalam proses'));
 
-    const msg = `Halo Tim ${selectedOrder.vendor},\n\nKami dari PT Etos Kreatif Indonesia ingin menanyakan update pengiriman untuk:\n- No. PO: ${selectedOrder.poNum}\n- Item/Jasa: ${selectedOrder.product}\n- Status saat ini: ${statusInfo}\n\nMohon informasinya mengenai posisi barang / nomor resi pengiriman terbaru. Terima kasih.`;
+    const vendorName = selectedOrder.vendor || 'Vendor';
+    const msg = `Halo Tim ${vendorName},\n\nKami dari PT Etos Kreatif Indonesia ingin menanyakan update pengiriman untuk:\n- No. PO: ${selectedOrder.poNum}\n- Barang/Jasa: ${selectedOrder.product}\n- Status saat ini: ${statusInfo}\n\nMohon informasinya mengenai posisi barang / estimasi pengiriman terbaru. Terima kasih.`;
     copyTextToClipboard(msg, 'Template pesan follow-up WhatsApp berhasil disalin!');
 }
 
