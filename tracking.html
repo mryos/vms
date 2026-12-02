@@ -32,81 +32,6 @@ tailwind.config = {
     -webkit-font-smoothing: antialiased;
   }
 
-  ::-webkit-scrollbar { width: 5px; height: 5px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
-
-  .no-scrollbar::-webkit-scrollbar { display: none; }
-  .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
-
-  .filter-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    padding: 0.35rem 0.7rem;
-    border-radius: 9999px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    background: #ffffff;
-    color: #475569;
-    border: 1px solid #e2e8f0;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    white-space: nowrap;
-  }
-  .filter-chip:hover {
-    background: #f1f5f9;
-    color: #0f172a;
-  }
-  .filter-chip.active {
-    background: #2563eb;
-    color: #ffffff;
-    border-color: #2563eb;
-  }
-  .filter-chip.active .chip-count {
-    background: rgba(255, 255, 255, 0.22);
-    color: #ffffff;
-  }
-
-  .tremor-select {
-    appearance: none;
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    border-radius: 0.5rem;
-    padding: 0.4rem 1.9rem 0.4rem 0.7rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #334155;
-    cursor: pointer;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 20 20'%3E%3Cpath stroke='%2364748b' stroke-linecap='round' stroke-linejoin='round' stroke-width='1.5' d='m6 8 4 4 4-4'/%3E%3C/svg%3E");
-    background-position: right 0.45rem center;
-    background-repeat: no-repeat;
-    background-size: 1rem;
-  }
-  .tremor-select:focus {
-    outline: none;
-    border-color: #2563eb;
-  }
-
-  .page-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 1.9rem;
-    height: 1.9rem;
-    padding: 0 0.45rem;
-    border-radius: 0.45rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #475569;
-    background: #ffffff;
-    border: 1px solid #e2e8f0;
-    cursor: pointer;
-  }
-  .page-btn:hover:not(:disabled) { background: #f1f5f9; }
-  .page-btn.active { background: #2563eb; color: #ffffff; border-color: #2563eb; }
-  .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-
   .toast-box {
     position: fixed;
     bottom: 1.25rem;
@@ -131,13 +56,13 @@ tailwind.config = {
 
     <!-- ========== TOP NAVBAR ========== -->
     <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div class="mx-auto max-w-6xl px-4 lg:px-6 py-2.5">
+        <div class="mx-auto max-w-4xl px-4 py-2.5">
             <div class="flex items-center justify-between gap-3">
                 <a href="tracking.html" class="flex items-center gap-2.5 no-underline">
                     <img src="assets/logo-ethos.png" alt="Ethos Logo" class="h-7 w-auto object-contain">
                     <div class="border-l border-slate-200 pl-2.5">
                         <div class="text-xs sm:text-sm font-bold text-slate-900 leading-tight">Cek Pesanan (PO)</div>
-                        <div class="text-[10.5px] text-slate-500" id="liveSyncStatus">PT Etos Kreatif Indonesia</div>
+                        <div class="text-[10.5px] text-slate-500">PT Etos Kreatif Indonesia</div>
                     </div>
                 </a>
                 <div class="flex items-center gap-1.5 flex-wrap justify-end">
@@ -153,10 +78,6 @@ tailwind.config = {
                         <span>📦</span>
                         <span class="hidden sm:inline">Katalog</span>
                     </a>
-                    <button onclick="loadTrackingData(true)" class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition cursor-pointer" title="Refresh data terbaru">
-                        <svg id="syncIcon" class="w-3.5 h-3.5 text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
-                        <span class="hidden sm:inline">Refresh</span>
-                    </button>
                     <a id="navLinkPenilaian" href="index.html" class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-blue-600 hover:bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white transition">
                         <span id="navPenilaianText">Login Penilai</span>
                     </a>
@@ -167,142 +88,98 @@ tailwind.config = {
     </header>
 
     <!-- ========== MAIN CONTENT ========== -->
-    <main class="mx-auto max-w-6xl w-full px-4 lg:px-6 py-5 flex-1">
+    <main class="mx-auto max-w-3xl w-full px-4 py-8 sm:py-12 flex-1">
 
-        <!-- ========== PENCARIAN SEDERHANA ========== -->
-        <section class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 mb-4 shadow-xs">
-            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-3.5">
-                <div>
-                    <h1 class="text-base sm:text-lg font-extrabold text-slate-900">🚚 Lacak Progress Kedatangan Barang</h1>
-                    <p class="text-xs text-slate-500 mt-0.5">Cari No. PO, nama barang, atau vendor untuk melihat status pengiriman &amp; estimasi tiba.</p>
+        <!-- ========== KOTAK CEK NOMOR PO ========== -->
+        <section class="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs mb-5">
+            <div class="text-center mb-5">
+                <div class="w-12 h-12 mx-auto rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-2xl mb-3">
+                    🚚
                 </div>
-                <div id="scopeToggleWrap" style="display: none;" class="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 self-start">
-                    <button id="btnScopeMine" onclick="setScopeFilter('mine')" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer">PO Saya</button>
-                    <button id="btnScopeAll" onclick="setScopeFilter('all')" class="px-2.5 py-1 rounded-md text-[11px] font-bold transition cursor-pointer">Semua PO</button>
-                </div>
+                <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">Cek Progress Kedatangan Barang</h1>
+                <p class="text-xs sm:text-sm text-slate-500 mt-1">Masukkan Nomor PO Anda untuk melacak status pengiriman &amp; estimasi kedatangan.</p>
             </div>
 
-            <!-- Bar Input + Dropdown -->
-            <div class="flex flex-col sm:flex-row gap-2 mb-3">
+            <form onsubmit="event.preventDefault(); searchOrderByPo();" class="flex flex-col sm:flex-row gap-2">
                 <div class="relative flex-1">
-                    <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">🔎</span>
                     <input
                         type="text"
                         id="trackingSearchInput"
-                        placeholder="Ketik No. PO, nama barang, atau nama vendor..."
-                        class="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder-slate-400 text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        placeholder="Masukkan No. PO (contoh: PO/EKI/S/2026/...)"
+                        class="w-full px-4 py-2.5 pr-9 rounded-xl border border-slate-300 bg-white text-slate-900 placeholder-slate-400 font-mono text-xs sm:text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                         autocomplete="off"
+                        autofocus
                     >
-                    <button id="clearSearchBtn" onclick="clearTrackingSearch()" style="display:none;" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold px-1 cursor-pointer">✕</button>
+                    <button type="button" id="clearSearchBtn" onclick="clearTrackingSearch()" style="display:none;" class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold cursor-pointer">✕</button>
                 </div>
-                <select id="periodFilterSelect" onchange="onFilterChange()" class="tremor-select" title="Filter Periode">
-                    <option value="all">📅 Semua Periode</option>
-                </select>
-                <select id="sortOrderSelect" onchange="onFilterChange()" class="tremor-select" title="Urutkan">
-                    <option value="priority">🚨 Prioritas</option>
-                    <option value="expected-asc">⏳ Estimasi Terdekat</option>
-                    <option value="latest">🆕 Terbaru</option>
-                    <option value="po-asc">🔤 No. PO (A-Z)</option>
-                </select>
-            </div>
+                <button type="submit" id="btnLacakPo" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-xs transition cursor-pointer whitespace-nowrap flex items-center justify-center gap-1.5">
+                    <span>🔍</span>
+                    <span>Lacak PO</span>
+                </button>
+            </form>
 
-            <!-- Filter Status Ringkas (Sekaligus menampilkan jumlah) -->
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                    <button class="filter-chip active" data-status="all" onclick="setStatusFilter('all')">
-                        <span>Semua</span>
-                        <span class="chip-count px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 text-slate-600" id="chipCountAll">0</span>
-                    </button>
-                    <button class="filter-chip" data-status="transit" onclick="setStatusFilter('transit')">
-                        <span>🚚 Dalam Pengiriman</span>
-                        <span class="chip-count px-1.5 py-0.2 rounded-full text-[10px] bg-sky-50 text-sky-700" id="chipCountTransit">0</span>
-                    </button>
-                    <button class="filter-chip" data-status="overdue" onclick="setStatusFilter('overdue')">
-                        <span>🚨 Terlambat</span>
-                        <span class="chip-count px-1.5 py-0.2 rounded-full text-[10px] bg-rose-50 text-rose-700" id="chipCountOverdue">0</span>
-                    </button>
-                    <button class="filter-chip" data-status="delivered" onclick="setStatusFilter('delivered')">
-                        <span>✅ Sudah Diterima</span>
-                        <span class="chip-count px-1.5 py-0.2 rounded-full text-[10px] bg-emerald-50 text-emerald-700" id="chipCountDelivered">0</span>
-                    </button>
-                </div>
-                <span id="assessorScopeNote" class="text-[11px] text-slate-400 font-medium"></span>
+            <div class="flex items-center justify-between mt-3 text-[11px] text-slate-400">
+                <span id="liveSyncStatus" class="flex items-center gap-1.5">
+                    <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" id="syncDot"></span>
+                    <span id="syncText">Menghubungkan ke data PO...</span>
+                </span>
+                <button type="button" onclick="loadTrackingData(true)" class="hover:text-blue-600 font-semibold transition cursor-pointer">
+                    ↻ Muat Ulang Data
+                </button>
             </div>
         </section>
 
-        <!-- ========== PANEL TRACKING RINGKAS (MUNCUL SAAT PO DIPILIH) ========== -->
-        <section id="trackingDetailSection" class="bg-white rounded-2xl border border-blue-200 p-4 sm:p-5 mb-4 shadow-xs" style="display: none;">
-            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2.5 pb-3 mb-3.5 border-b border-slate-100">
+        <!-- ========== PESAN STATUS / TIDAK DITEMUKAN ========== -->
+        <section id="trackingFeedbackSection" class="bg-white rounded-2xl border border-slate-200 p-6 text-center shadow-xs mb-5" style="display: none;">
+            <div id="feedbackIcon" class="text-2xl mb-1.5">🔍</div>
+            <div id="feedbackTitle" class="text-sm font-bold text-slate-800">-</div>
+            <div id="feedbackDesc" class="text-xs text-slate-500 mt-1">-</div>
+        </section>
+
+        <!-- ========== PILIHAN JIKA ADA BEBERAPA PO YANG COCOK ========== -->
+        <section id="trackingMultiMatchSection" class="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs mb-5" style="display: none;">
+            <div class="text-xs font-bold text-slate-700 mb-2.5" id="multiMatchTitle">Ditemukan beberapa hasil yang cocok, pilih No. PO:</div>
+            <div id="multiMatchList" class="divide-y divide-slate-100"></div>
+        </section>
+
+        <!-- ========== HASIL DETAIL TRACKING PAKET ========== -->
+        <section id="trackingDetailSection" class="bg-white rounded-2xl border border-blue-200 p-5 sm:p-6 shadow-xs" style="display: none;">
+            <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
                 <div class="min-w-0">
-                    <div class="flex items-center gap-2 flex-wrap mb-1">
+                    <div class="flex items-center gap-2 flex-wrap mb-1.5">
                         <span id="detailStatusBadge" class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-sky-50 text-sky-700 border-sky-200">
                             🚚 Dalam Pengiriman
                         </span>
-                        <button onclick="copySelectedPoNumber()" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[11px] font-bold transition cursor-pointer" title="Salin No. PO">
+                        <button type="button" onclick="copySelectedPoNumber()" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-mono text-[11px] font-bold transition cursor-pointer" title="Salin No. PO">
                             <span id="detailPoNum">-</span>
                             <span>📋</span>
                         </button>
-                        <span id="detailPeriodBadge" class="text-[11px] font-semibold text-slate-500">Q4 2026</span>
+                        <span id="detailPeriodBadge" class="text-[11px] font-semibold text-slate-500">-</span>
                     </div>
-                    <h2 id="detailProduct" class="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">-</h2>
-                    <div class="text-xs text-slate-500 mt-0.5 flex items-center gap-2 flex-wrap">
+                    <h2 id="detailProduct" class="text-base sm:text-lg font-extrabold text-slate-900 leading-snug">-</h2>
+                    <div class="text-xs text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
                         <span>🏢 <strong id="detailVendor" class="text-slate-700">-</strong></span>
                         <span id="detailPrWrap" style="display:none;">· 📝 <span id="detailPrInfo">-</span></span>
                         <span id="detailPenilaiWrap" style="display:none;">· 👤 <span id="detailPenilai">-</span></span>
                     </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                    <button onclick="copyFollowUpMessage()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer">
+                    <button type="button" onclick="copyFollowUpMessage()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-[11px] font-bold transition cursor-pointer">
                         <span>💬 Salin Follow-up WA</span>
-                    </button>
-                    <button onclick="closeTrackingDetail()" class="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[11px] font-semibold transition cursor-pointer">
-                        ✕ Tutup
                     </button>
                 </div>
             </div>
 
-            <!-- 4-Step Tracking Paket Sederhana -->
-            <div class="w-full overflow-x-auto pb-1">
-                <div id="detailStepperContainer" class="flex items-start justify-between min-w-[540px] relative px-2 py-1">
+            <!-- 4-Step Tracking Paket -->
+            <div class="w-full overflow-x-auto pb-2">
+                <div id="detailStepperContainer" class="flex items-start justify-between min-w-[500px] relative px-2 py-1">
                     <!-- Rendered via JS -->
                 </div>
             </div>
 
-            <!-- Info singkat bawah stepper (muncul bila ada resi/catatan/estimasi) -->
-            <div id="detailSummaryLine" class="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap text-xs text-slate-600">
+            <!-- Info Singkat -->
+            <div id="detailSummaryLine" class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2 flex-wrap text-xs text-slate-600">
                 <!-- Rendered via JS -->
-            </div>
-        </section>
-
-        <!-- ========== DAFTAR PESANAN PO ========== -->
-        <section class="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
-            <div class="overflow-x-auto">
-                <table class="w-full text-left border-collapse">
-                    <thead>
-                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                            <th class="py-2.5 px-3.5">No. PO</th>
-                            <th class="py-2.5 px-3.5">Barang / Jasa &amp; Vendor</th>
-                            <th class="py-2.5 px-3.5">Progress</th>
-                            <th class="py-2.5 px-3.5">Estimasi Tiba</th>
-                            <th class="py-2.5 px-3.5">Tgl Diterima</th>
-                            <th class="py-2.5 px-3.5 text-center">Detail</th>
-                        </tr>
-                    </thead>
-                    <tbody id="trackingTableBody" class="divide-y divide-slate-100 text-xs">
-                        <tr>
-                            <td colspan="6" class="py-12 text-center text-slate-400">
-                                <div class="inline-block w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mb-2"></div>
-                                <div class="text-xs font-medium">Memuat data pesanan PO...</div>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
-
-            <!-- Pagination Footer -->
-            <div class="flex flex-col sm:flex-row items-center justify-between gap-2.5 px-4 py-3 bg-slate-50/50 border-t border-slate-100 text-xs text-slate-500">
-                <div id="paginationInfo">Menampilkan 0 data</div>
-                <div id="paginationControls" class="flex items-center gap-1 flex-wrap"></div>
             </div>
         </section>
 
