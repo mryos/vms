@@ -530,7 +530,20 @@ function displaySingleOrderDetail(order, keepMultiMatchOpen) {
     const posEl = document.getElementById('detailPositionBadge');
     if (posEl) {
         posEl.className = `inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${order._posBadgeClass}`;
-        posEl.textContent = order._positionText;
+        const isStillRunning = !order._isCancelled && !(order._hasReceived && order._isPaid && order._hasHandOver);
+        if (isStillRunning) {
+            const dotColor = order._delayDays > 0
+                ? 'bg-rose-500'
+                : (order._hasReceived && !order._isPaid ? 'bg-amber-500' : 'bg-blue-600');
+            posEl.innerHTML = `
+                <span class="relative flex h-2 w-2 shrink-0">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full ${dotColor} opacity-75"></span>
+                    <span class="relative inline-flex rounded-full h-2 w-2 ${dotColor}"></span>
+                </span>
+                <span>${esc(order._positionText)}</span>`;
+        } else {
+            posEl.textContent = order._positionText;
+        }
     }
 
     setText('detailEntityBadge', order.entity || 'ETOS');
@@ -578,7 +591,11 @@ function renderTrackingStepper(order) {
     const container = document.getElementById('detailStepperContainer');
     if (!container) return;
 
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
     const poDateDisplay = order.poSentDate || order.poDate || order.poConfirmedDate || '';
+    const prDateRaw = order.prDate || order.prConfirmedDate || '';
 
     // Evaluasi status tiap tahap secara independen (done / active / overdue / pending)
     const steps = [
@@ -587,6 +604,7 @@ function renderTrackingStepper(order) {
             title: 'PR Dibuat',
             owner: 'Procurement',
             state: order._isCancelled ? 'cancelled' : (order._hasPr ? 'done' : 'active'),
+            dateObj: parseDateSafe(prDateRaw),
             sub: order.prDate ? formatDateId(order.prDate) : (order.prNum || '-')
         },
         {
@@ -594,6 +612,7 @@ function renderTrackingStepper(order) {
             title: order._isRfqOnly ? 'Proses RFQ' : 'PO Dibuat',
             owner: 'Procurement',
             state: order._isCancelled ? 'cancelled' : (order._hasPo ? 'done' : (order._hasPr ? 'active' : 'pending')),
+            dateObj: order._hasPo ? parseDateSafe(poDateDisplay) : null,
             sub: order._hasPo
                 ? (poDateDisplay ? formatDateId(poDateDisplay) : order.poNum)
                 : (order._isRfqOnly ? 'Tahap RFQ' : (order.rfqDate ? `RFQ ${formatDateId(order.rfqDate)}` : 'Menunggu'))
@@ -603,6 +622,7 @@ function renderTrackingStepper(order) {
             title: 'Invoice Muncul',
             owner: 'Finance',
             state: order._isCancelled ? 'cancelled' : (order._hasInvoice ? 'done' : ((order._hasPo && order._hasReceived) ? 'active' : 'pending')),
+            dateObj: order._hasInvoice ? parseDateSafe(order.invoiceDate) : null,
             sub: order._hasInvoice
                 ? (order.invoiceDate ? formatDateId(order.invoiceDate) : (order.invoiceNo || order.vprNo))
                 : 'Belum ada'
@@ -612,6 +632,7 @@ function renderTrackingStepper(order) {
             title: 'Invoice Dibayar',
             owner: 'Finance',
             state: order._isCancelled ? 'cancelled' : (order._isPaid ? 'done' : (order._hasInvoice ? 'active' : 'pending')),
+            dateObj: order._isPaid ? parseDateSafe(order.paidDate) : null,
             sub: order._isPaid
                 ? (order.paidDate ? formatDateId(order.paidDate) : (order.paidStatus || 'Lunas'))
                 : (order.paidStatus || 'Menunggu')
@@ -623,6 +644,7 @@ function renderTrackingStepper(order) {
             state: order._isCancelled
                 ? 'cancelled'
                 : (order._hasReceived ? 'done' : (order._hasPo ? (order._delayDays > 0 ? 'overdue' : 'active') : 'pending')),
+            dateObj: order._hasReceived ? parseDateSafe(order.receivedDate) : null,
             sub: order._hasReceived
                 ? (order.receivedDate ? formatDateId(order.receivedDate) : 'Selesai')
                 : (order._estStr ? `Est: ${formatDateId(order._estStr)}` : 'Belum tiba')
@@ -632,47 +654,166 @@ function renderTrackingStepper(order) {
             title: 'Hand Over',
             owner: 'User / Penerima',
             state: order._isCancelled ? 'cancelled' : (order._hasHandOver ? 'done' : (order._hasReceived ? 'active' : 'pending')),
+            dateObj: order._hasHandOver ? parseDateSafe(order.handOverDate) : null,
             sub: order._hasHandOver
                 ? formatDateId(order.handOverDate)
                 : (order.penerima ? order.penerima.split('\n')[0] : 'Belum')
         }
     ];
 
+    // Helper cari tanggal terakhir yang sudah selesai sebelum index tertentu
+    const getLastCompletedDateBefore = (endIdx) => {
+        for (let k = endIdx; k >= 0; k--) {
+            if (steps[k].state === 'done' && steps[k].dateObj) {
+                return steps[k].dateObj;
+            }
+        }
+        return null;
+    };
+
     container.innerHTML = steps.map((st, idx) => {
         const isLast = idx === steps.length - 1;
-        const nextDone = !isLast && steps[idx + 1].state === 'done' && st.state === 'done';
+        const nextSt = !isLast ? steps[idx + 1] : null;
+        const isCurrent = st.state === 'active' || st.state === 'overdue';
+        const isNextCurrent = nextSt && (nextSt.state === 'active' || nextSt.state === 'overdue');
 
-        let circleClass = 'bg-white border-2 border-slate-200 text-slate-400';
+        // Hitung lama hari berjalan untuk tahap yang sedang aktif / overdue
+        let runningDays = null;
+        if (isCurrent) {
+            const anchor = getLastCompletedDateBefore(idx - 1);
+            if (anchor) {
+                runningDays = Math.max(0, Math.round((today - anchor) / 86400000));
+            }
+        }
+
+        // Garis penghubung + Pill selisih hari ke step berikutnya
+        let lineHtml = '';
+        if (!isLast && nextSt) {
+            let lineColor = '#e2e8f0';
+            let pillHtml = '';
+
+            if (st.state === 'done' && nextSt.state === 'done') {
+                lineColor = '#10b981';
+                const anchorLeft = st.dateObj || getLastCompletedDateBefore(idx);
+                if (anchorLeft && nextSt.dateObj) {
+                    const diffDays = Math.round((nextSt.dateObj - anchorLeft) / 86400000);
+                    const label = diffDays >= 0 ? `+${diffDays} hari` : `${diffDays} hari`;
+                    pillHtml = `
+                        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20">
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs whitespace-nowrap">
+                                ${label}
+                            </span>
+                        </div>`;
+                }
+            } else if (isNextCurrent) {
+                const anchor = getLastCompletedDateBefore(idx);
+                if (anchor) {
+                    const runDiff = Math.max(0, Math.round((today - anchor) / 86400000));
+                    const isLong = nextSt.state === 'overdue' || runDiff >= 7;
+                    lineColor = isLong ? '#f59e0b' : '#2563eb';
+                    const pillCls = nextSt.state === 'overdue'
+                        ? 'bg-rose-100 text-rose-800 border-rose-300 font-extrabold'
+                        : (runDiff >= 7
+                            ? 'bg-amber-100 text-amber-900 border-amber-300 font-extrabold'
+                            : 'bg-blue-50 text-blue-700 border-blue-200 font-bold');
+                    const prefix = (nextSt.state === 'overdue' || runDiff >= 7) ? '⏳ +' : '+';
+                    pillHtml = `
+                        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20">
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] ${pillCls} border shadow-2xs whitespace-nowrap animate-pulse">
+                                ${prefix}${runDiff} hari
+                            </span>
+                        </div>`;
+                } else {
+                    lineColor = nextSt.state === 'overdue' ? '#f43f5e' : '#3b82f6';
+                }
+            } else if (nextSt.state === 'done' && nextSt.dateObj) {
+                // Jika step sebelumnya (st) dilewati tanpa status done, tapi sebelumnya lagi ada tanggal done
+                const anchorLeft = getLastCompletedDateBefore(idx - 1);
+                if (anchorLeft) {
+                    lineColor = '#10b981';
+                    const diffDays = Math.round((nextSt.dateObj - anchorLeft) / 86400000);
+                    const label = diffDays >= 0 ? `+${diffDays} hari` : `${diffDays} hari`;
+                    pillHtml = `
+                        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20">
+                            <span class="inline-flex items-center px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 shadow-2xs whitespace-nowrap">
+                                ${label}
+                            </span>
+                        </div>`;
+                }
+            }
+
+            lineHtml = `
+                <div class="absolute top-[16px] left-1/2 w-full h-[2.5px] z-0 pointer-events-none" style="background:${lineColor};">
+                    ${pillHtml}
+                </div>`;
+        }
+
+        // Node Circle (dengan efek kedap-kedip untuk status yang sedang berjalan)
+        let nodeCircleHtml = '';
         let titleClass = 'text-slate-400';
         let ownerClass = 'bg-slate-100 text-slate-500';
-        const lineColor = nextDone ? '#10b981' : '#e2e8f0';
+        let subHtml = `<div class="text-[10px] font-medium mt-0.5 text-slate-500 truncate max-w-[110px]" title="${esc(st.sub)}">${esc(st.sub)}</div>`;
 
         if (st.state === 'done') {
-            circleClass = 'bg-emerald-500 border-2 border-emerald-500 text-white';
             titleClass = 'text-slate-900';
             ownerClass = 'bg-emerald-50 text-emerald-700';
+            nodeCircleHtml = `
+                <div class="relative z-10 w-8 h-8 rounded-full bg-emerald-500 border-2 border-emerald-500 text-white flex items-center justify-center text-xs font-bold ring-4 ring-white shadow-2xs">
+                    ✓
+                </div>`;
         } else if (st.state === 'overdue') {
-            circleClass = 'bg-rose-500 border-4 border-rose-100 text-white';
             titleClass = 'text-rose-700';
             ownerClass = 'bg-rose-50 text-rose-700';
+            nodeCircleHtml = `
+                <div class="relative z-10 w-8 h-8 flex items-center justify-center">
+                    <span class="animate-ping absolute inline-flex h-8 w-8 rounded-full bg-rose-400 opacity-60"></span>
+                    <div class="relative w-8 h-8 rounded-full bg-rose-600 border-2 border-white text-white flex items-center justify-center text-xs font-bold shadow-sm animate-pulse">
+                        ${st.icon}
+                    </div>
+                </div>`;
+            subHtml = `
+                <div class="text-[10px] font-semibold mt-0.5 text-rose-600 truncate max-w-[110px]" title="${esc(st.sub)}">${esc(st.sub)}</div>
+                ${runningDays !== null ? `<span class="mt-0.5 inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-700 border border-rose-200 animate-pulse">Berjalan ${runningDays} hari</span>` : ''}`;
         } else if (st.state === 'active') {
-            circleClass = 'bg-blue-600 border-4 border-blue-100 text-white';
-            titleClass = 'text-blue-700';
-            ownerClass = 'bg-blue-50 text-blue-700';
+            const isBottleneck = runningDays !== null && runningDays >= 7;
+            titleClass = isBottleneck ? 'text-amber-700' : 'text-blue-700';
+            ownerClass = isBottleneck ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-700';
+            const pingBg = isBottleneck ? 'bg-amber-400' : 'bg-blue-400';
+            const coreBg = isBottleneck ? 'bg-amber-500' : 'bg-blue-600';
+            const badgeCls = isBottleneck
+                ? 'bg-amber-100 text-amber-900 border-amber-300'
+                : 'bg-blue-50 text-blue-700 border-blue-200';
+
+            nodeCircleHtml = `
+                <div class="relative z-10 w-8 h-8 flex items-center justify-center">
+                    <span class="animate-ping absolute inline-flex h-8 w-8 rounded-full ${pingBg} opacity-60"></span>
+                    <div class="relative w-8 h-8 rounded-full ${coreBg} border-2 border-white text-white flex items-center justify-center text-xs font-bold shadow-sm animate-pulse">
+                        ${st.icon}
+                    </div>
+                </div>`;
+            subHtml = `
+                <div class="text-[10px] font-medium mt-0.5 ${isBottleneck ? 'text-amber-700' : 'text-blue-600'} truncate max-w-[110px]" title="${esc(st.sub)}">${esc(st.sub)}</div>
+                ${runningDays !== null ? `<span class="mt-0.5 inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold ${badgeCls} border animate-pulse">Berjalan ${runningDays} hari</span>` : '<span class="mt-0.5 inline-flex items-center px-1.5 py-0.2 rounded text-[9px] font-bold bg-blue-50 text-blue-700 border border-blue-200 animate-pulse">Sedang berjalan</span>'}`;
         } else if (st.state === 'cancelled') {
-            circleClass = 'bg-slate-100 border-2 border-slate-300 text-slate-400';
             titleClass = 'text-slate-400 line-through';
+            nodeCircleHtml = `
+                <div class="relative z-10 w-8 h-8 rounded-full bg-slate-100 border-2 border-slate-300 text-slate-400 flex items-center justify-center text-xs font-bold ring-4 ring-white">
+                    ✕
+                </div>`;
+        } else {
+            nodeCircleHtml = `
+                <div class="relative z-10 w-8 h-8 rounded-full bg-white border-2 border-slate-200 text-slate-400 flex items-center justify-center text-xs font-bold ring-4 ring-white">
+                    ${st.icon}
+                </div>`;
         }
 
         return `
-        <div class="flex-1 flex flex-col items-center text-center relative px-1">
-            ${!isLast ? `<div class="absolute top-4 left-1/2 w-full h-1 -z-0 rounded-full" style="background:${lineColor};"></div>` : ''}
-            <div class="relative z-10 w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold ${circleClass}">
-                ${st.state === 'done' ? '✓' : st.icon}
-            </div>
+        <div class="flex-1 flex flex-col items-center text-center relative px-1.5">
+            ${lineHtml}
+            ${nodeCircleHtml}
             <div class="mt-1.5 text-[11px] font-bold leading-tight ${titleClass}">${esc(st.title)}</div>
             <span class="mt-0.5 px-1.5 py-0.2 rounded text-[9.5px] font-semibold ${ownerClass}">${esc(st.owner)}</span>
-            <div class="text-[10px] font-medium mt-0.5 ${st.state === 'overdue' ? 'text-rose-600 font-bold' : 'text-slate-500'} truncate max-w-[105px]" title="${esc(st.sub)}">${esc(st.sub)}</div>
+            ${subHtml}
         </div>`;
     }).join('');
 }
