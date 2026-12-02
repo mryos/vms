@@ -974,12 +974,18 @@ function partitionPoSheetByDate(sheet, masterMap) {
   var headers = data[0].map(function(h) { return h.toString().trim().toLowerCase(); });
 
   var idxNoPo = getHeaderIndex(headers, ['no po', 'nopo', 'order reference', 'po number', 'po', 'reference', 'number', 'kode po']);
-  var idxDate = getHeaderIndex(headers, ['confirmation date', 'date', 'tanggal po', 'tanggal', 'order date', 'start date']);
+  var idxDate = getHeaderIndex(headers, ['confirmation date', 'date', 'tanggal po', 'tgl po', 'tanggal', 'order date', 'tanggal order', 'start date']);
   var idxVendor = getHeaderIndex(headers, ['vendor', 'nama vendor', 'supplier', 'rekanan', 'partner']);
   var idxItem = getHeaderIndex(headers, ['barangjasa', 'barang jasa', 'barang/jasa', 'product', 'item', 'deskripsi', 'item/deskripsi', 'display name', 'uraian']);
   var idxNilai = getHeaderIndex(headers, ['total', 'grand total', 'total untaxed amount', 'nilai', 'nilai (rp)', 'harga', 'amount', 'nominal']);
   var idxExp = getHeaderIndex(headers, ['expected date', 'tanggal diharapkan', 'deadline', 'diharapkan', 'tgl estimasi', 'scheduled date']);
   var idxEff = getHeaderIndex(headers, ['tanggal diterima', 'effective date', 'effective date / tanggal diterima', 'diterima', 'realisasi', 'tgl selesai', 'delivery with receipt date']);
+  var idxPenilai = getHeaderIndex(headers, ['penilai', 'assessor', 'assigned to', 'assignedto', 'pic penilai', 'evaluator']);
+  var idxShipped = getHeaderIndex(headers, ['tanggal kirim', 'tgl kirim', 'shipped date', 'dikirim', 'tgl pengiriman', 'delivery date']);
+  var idxResi = getHeaderIndex(headers, ['no resi', 'resi', 'awb', 'kurir', 'ekspedisi', 'tracking', 'pengiriman via']);
+  var idxTrackStatus = getHeaderIndex(headers, ['status pengiriman', 'status barang', 'progress pengiriman', 'progress']);
+  var idxNotes = getHeaderIndex(headers, ['keterangan', 'catatan', 'notes', 'lokasi', 'remarks']);
+  var idxQty = getHeaderIndex(headers, ['qty', 'jumlah', 'quantity', 'satuan']);
 
   var periodGroups = {}; // { 'Q3 2026': { vendorsMap: {}, poStats: {}, rawOrders: [], year: 2026, quarter: 3 } }
   var aggregatedPoStats = {
@@ -1000,6 +1006,13 @@ function partitionPoSheetByDate(sheet, masterMap) {
     var expDate = idxExp !== -1 ? data[i][idxExp] : '';
     var effDate = idxEff !== -1 ? data[i][idxEff] : '';
     var item = idxItem !== -1 && data[i][idxItem] ? data[i][idxItem].toString().trim() : 'Barang/Jasa';
+    var penilaiVal = idxPenilai !== -1 && data[i][idxPenilai] ? data[i][idxPenilai].toString().trim() : '';
+    var shippedVal = idxShipped !== -1 && data[i][idxShipped] ? data[i][idxShipped] : '';
+    var trackingNoVal = idxResi !== -1 && data[i][idxResi] ? data[i][idxResi].toString().trim() : '';
+    var trackStatusVal = idxTrackStatus !== -1 && data[i][idxTrackStatus] ? data[i][idxTrackStatus].toString().trim() : '';
+    var notesVal = idxNotes !== -1 && data[i][idxNotes] ? data[i][idxNotes].toString().trim() : '';
+    var qtyVal = idxQty !== -1 && data[i][idxQty] ? data[i][idxQty].toString().trim() : '';
+    var orderDateStr = rawDate ? formatDate(rawDate) : extractDateFromPoNum(noPo);
 
     // Tentukan Kuartal dan Tahun dari Tanggal PO (atau nomor PO)
     var pInfo = extractQuarterAndYear(rawDate || expDate, noPo);
@@ -1098,11 +1111,18 @@ function partitionPoSheetByDate(sheet, masterMap) {
       poNum: noPo,
       vendor: vendorName,
       product: item,
+      qty: qtyVal,
+      orderDate: orderDateStr,
+      shippedDate: shippedVal ? formatDate(shippedVal) : '-',
+      trackingNo: trackingNoVal,
+      trackingStatus: trackStatusVal,
+      notes: notesVal,
       expectedDate: expDate ? formatDate(expDate) : '-',
       effectiveDate: (effDate && effDate.toString().trim() !== '-') ? formatDate(effDate) : 'Belum Diterima',
       status: status,
       isOnTime: isOnTime,
       nilai: nilai,
+      penilai: penilaiVal,
       periode: pId
     };
 
@@ -1198,6 +1218,25 @@ function extractQuarterAndYear(dateVal, noPo) {
   }
 
   return { id: 'General', year: 2026, quarter: 0 };
+}
+
+/**
+ * Ekstrak tanggal YYYY-MM-DD dari nomor PO jika mengandung pola YYYY/MM/DD (misal PO/EKI/S/2026/06/29/221)
+ */
+function extractDateFromPoNum(noPo) {
+  if (!noPo) return '-';
+  var m = noPo.toString().match(/(20\d{2})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+  if (m) {
+    var yyyy = m[1];
+    var mm = ('0' + parseInt(m[2], 10)).slice(-2);
+    var dd = ('0' + parseInt(m[3], 10)).slice(-2);
+    var monthNum = parseInt(m[2], 10);
+    var dayNum = parseInt(m[3], 10);
+    if (monthNum >= 1 && monthNum <= 12 && dayNum >= 1 && dayNum <= 31) {
+      return yyyy + '-' + mm + '-' + dd;
+    }
+  }
+  return '-';
 }
 
 function mergePoStats(target, source) {
@@ -1314,11 +1353,17 @@ function parsePoFromSheet(sheet, masterMap) {
   }
 
   var idxNoPo = getHeaderIndex(headers, ['no po', 'nopo', 'order reference', 'po number', 'po', 'reference', 'number', 'kode po']);
+  var idxDate = getHeaderIndex(headers, ['confirmation date', 'date', 'tanggal po', 'tgl po', 'tanggal order', 'order date', 'start date']);
   var idxItem = getHeaderIndex(headers, ['barangjasa', 'barang jasa', 'barang/jasa', 'product', 'item', 'deskripsi', 'item/deskripsi', 'display name', 'uraian']);
   var idxNilai = getHeaderIndex(headers, ['total', 'grand total', 'total untaxed amount', 'nilai', 'nilai (rp)', 'harga', 'amount', 'nominal']);
   var idxExp = getHeaderIndex(headers, ['expected date', 'tanggal diharapkan', 'deadline', 'diharapkan', 'tgl estimasi', 'scheduled date']);
   var idxEff = getHeaderIndex(headers, ['tanggal diterima', 'effective date', 'effective date / tanggal diterima', 'diterima', 'realisasi', 'tgl selesai', 'delivery with receipt date']);
   var idxPenilai = getHeaderIndex(headers, ['penilai', 'assessor', 'assigned to', 'assignedto', 'pic penilai', 'evaluator']);
+  var idxShipped = getHeaderIndex(headers, ['tanggal kirim', 'tgl kirim', 'shipped date', 'dikirim', 'tgl pengiriman', 'delivery date']);
+  var idxResi = getHeaderIndex(headers, ['no resi', 'resi', 'awb', 'kurir', 'ekspedisi', 'tracking', 'pengiriman via']);
+  var idxTrackStatus = getHeaderIndex(headers, ['status pengiriman', 'status barang', 'progress pengiriman', 'progress']);
+  var idxNotes = getHeaderIndex(headers, ['keterangan', 'catatan', 'notes', 'lokasi', 'remarks']);
+  var idxQty = getHeaderIndex(headers, ['qty', 'jumlah', 'quantity', 'satuan']);
 
   if (idxVendor === -1) {
     return { hasData: false, poStats: stats, vendors: [], rawOrders: [] };
@@ -1329,11 +1374,18 @@ function parsePoFromSheet(sheet, masterMap) {
     if (!vendorName) continue;
 
     var noPo = idxNoPo !== -1 && data[i][idxNoPo] ? data[i][idxNoPo].toString().trim() : 'PO-' + i;
+    var rawDate = idxDate !== -1 ? data[i][idxDate] : '';
     var nilai = idxNilai !== -1 ? parseFloat(data[i][idxNilai]) || 0 : 0;
     var expDate = idxExp !== -1 ? data[i][idxExp] : '';
     var effDate = idxEff !== -1 ? data[i][idxEff] : '';
     var item = idxItem !== -1 && data[i][idxItem] ? data[i][idxItem].toString().trim() : 'Barang/Jasa';
     var penilaiVal = idxPenilai !== -1 && data[i][idxPenilai] ? data[i][idxPenilai].toString().trim() : '';
+    var shippedVal = idxShipped !== -1 && data[i][idxShipped] ? data[i][idxShipped] : '';
+    var trackingNoVal = idxResi !== -1 && data[i][idxResi] ? data[i][idxResi].toString().trim() : '';
+    var trackStatusVal = idxTrackStatus !== -1 && data[i][idxTrackStatus] ? data[i][idxTrackStatus].toString().trim() : '';
+    var notesVal = idxNotes !== -1 && data[i][idxNotes] ? data[i][idxNotes].toString().trim() : '';
+    var qtyVal = idxQty !== -1 && data[i][idxQty] ? data[i][idxQty].toString().trim() : '';
+    var orderDateStr = rawDate ? formatDate(rawDate) : extractDateFromPoNum(noPo);
 
     stats.totalOrders++;
     stats.totalValue += nilai;
@@ -1404,6 +1456,12 @@ function parsePoFromSheet(sheet, masterMap) {
       poNum: noPo,
       vendor: vendorName,
       product: item,
+      qty: qtyVal,
+      orderDate: orderDateStr,
+      shippedDate: shippedVal ? formatDate(shippedVal) : '-',
+      trackingNo: trackingNoVal,
+      trackingStatus: trackStatusVal,
+      notes: notesVal,
       expectedDate: expDate ? formatDate(expDate) : '-',
       effectiveDate: (effDate && effDate.toString().trim() !== '-') ? formatDate(effDate) : 'Belum Diterima',
       status: status,

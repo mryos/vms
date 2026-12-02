@@ -439,6 +439,10 @@ tailwind.config = {
                     </div>
                 </a>
                 <div class="flex items-center gap-2">
+                    <a href="tracking.html" class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1.5 text-xs font-semibold text-sky-700 shadow-xs hover:bg-sky-100 transition">
+                        <span>🚚</span>
+                        <span>Tracking PO</span>
+                    </a>
                     <a href="kontrak.html" class="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 shadow-xs hover:bg-indigo-100 transition">
                         <span>📑</span>
                         <span>Kontrak</span>
@@ -769,11 +773,16 @@ tailwind.config = {
 
             <!-- 🚚 Ketepatan Pengiriman PO (6/12 cols) -->
             <div id="sectionOrders" class="tremor-card bento-half flex flex-col">
-                <div class="flex items-center justify-between mb-1">
+                <div class="flex items-center justify-between mb-1 gap-2 flex-wrap">
                     <h3 class="text-sm font-bold text-gray-900 flex items-center gap-1.5">
                         <span>🚚</span> Ketepatan Pengiriman PO
                     </h3>
-                    <span id="overallOnTimeBadge" class="tremor-badge tremor-badge-blue">0% On-Time</span>
+                    <div class="flex items-center gap-1.5">
+                        <span id="overallOnTimeBadge" class="tremor-badge tremor-badge-blue">0% On-Time</span>
+                        <a href="tracking.html" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-sky-200 bg-sky-50 hover:bg-sky-100 text-[11px] font-bold text-sky-700 transition" title="Lacak detail kedatangan paket per nomor PO">
+                            <span>📍 Lacak PO &rarr;</span>
+                        </a>
+                    </div>
                 </div>
                 <p class="text-xs text-gray-500 mb-2">Monitoring SLA ketepatan waktu purchase order</p>
                 <div class="po-performance-list overflow-y-auto flex-1 pr-1 custom-scrollbar" style="max-height:200px;" id="poPerformanceList">
@@ -1159,6 +1168,12 @@ tailwind.config = {
                 <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
                 Kembali ke Form Penilaian
             </a>
+            <div class="mt-2.5 pt-2.5 border-t border-gray-100">
+                <a href="tracking.html" class="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline transition">
+                    <span>🚚</span>
+                    <span>Cek pesanan Anda? Lacak kedatangan PO &rarr;</span>
+                </a>
+            </div>
         </div>
     </div>
 
