@@ -1,7 +1,7 @@
 // =====================================================
 // KONFIGURASI
 // Ganti URL di bawah dengan URL Web App Google Apps Script Anda
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwtjtASgz_Pr-dY0woFBXYzHSGxk0-PHGmD4QpNgPT6zdsg8rJy-YLKx5EVflQvJ2gx4Q/exec';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyaDqTSnqTkE5u1__S2sOgrTaF9fDirGRIcsvcYTy9j2m6OZxYr0IpHg8R8_WAzl4n45w/exec';
 
 // =====================================================
 // STATE & INIT
