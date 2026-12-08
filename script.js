@@ -1862,21 +1862,34 @@ function processVendorData(vendorData) {
     }
 }
 
-// Helper: Periksa apakah kriteria hanya diperuntukkan bagi Admin di spreadsheet
-// (seperti Dokumen Legal & Dokumen Transaksi yang tidak dimiliki aksesnya oleh user penilai)
+// Helper: Periksa apakah kriteria hanya diperuntukkan bagi Internal / Admin
+// (seperti Dokumen Legal, Dokumen Transaksi/Pembayaran, Perbandingan Harga, & Tempo Finansial)
 function isAdminOnlyCriteria(k) {
     if (!k) return false;
     if (k.adminOnly === true || k.admin_only === true || k.isAdminOnly === true) return true;
 
     const text = ((k.kriteria || '') + ' ' + (k.id || '') + ' ' + (k.deskripsi || '')).toLowerCase();
 
-    // Kata kunci dokumen legal & transaksi yang hanya diisi oleh Admin langsung di spreadsheet
     return text.includes('dokumen legal') ||
            text.includes('dokumen transaksi') ||
+           text.includes('dokumen pembayaran') ||
            text.includes('validasi dokumen') ||
-           text.includes('kelengkapan & validasi dokumen') ||
+           text.includes('kelengkapan & validasi') ||
+           text.includes('legalitas') ||
+           text.includes('financial') ||
+           text.includes('finansial') ||
+           text.includes('tempo pembayaran') ||
+           text.includes('perbandingan harga') ||
+           text.includes('harga') ||
+           text.includes('manajemen anggaran') ||
+           text.includes('anggaran') ||
+           text.includes('efektivitas budget') ||
+           text.includes('roi') ||
+           text.includes('dokumentasi & administrasi') ||
            text.includes('[admin]') ||
-           text.includes('(admin)');
+           text.includes('(admin)') ||
+           text.includes('[internal]') ||
+           text.includes('(internal)');
 }
 
 // =====================================================
@@ -2109,24 +2122,26 @@ function renderDynamicForm(vendorName, timelinessInfo = null) {
     if (!container) return;
 
     const vendorCat = getVendorCategory(vendorName);
+    const isAdmin = (currentPin === '9999' || currentPin === 'admin');
     
-    // Cari di kriteriaList dulu, filter kriteria khusus admin (seperti dokumen legal & transaksi)
+    // User penilai biasa hanya menilai aspek operasional/kondisi barang yang dialami langsung;
+    // Aspek internal (legalitas, dokumen transaksi/pembayaran, harga, finansial) hanya muncul untuk Admin/Internal.
     let matchedKriteria = (kriteriaList || []).filter(k => {
-        if (isAdminOnlyCriteria(k)) return false;
+        if (!isAdmin && isAdminOnlyCriteria(k)) return false;
         if (k.vendorSpesifik && k.vendorSpesifik.trim() !== '') {
             return k.vendorSpesifik.toLowerCase().trim() === vendorName.toLowerCase().trim();
         }
         return normalizeCategory(k.kategori) === vendorCat;
     });
 
-    // Jika tidak ditemukan di kriteriaList (atau kriteriaList dari server kosong), ambil dari DEFAULT_KRITERIA (11 pertanyaan per kategori)
+    // Jika tidak ditemukan di kriteriaList (atau kriteriaList dari server kosong), ambil dari DEFAULT_KRITERIA
     if (matchedKriteria.length === 0) {
-        matchedKriteria = DEFAULT_KRITERIA.filter(k => !isAdminOnlyCriteria(k) && normalizeCategory(k.kategori) === vendorCat);
+        matchedKriteria = DEFAULT_KRITERIA.filter(k => (isAdmin || !isAdminOnlyCriteria(k)) && normalizeCategory(k.kategori) === vendorCat);
     }
 
     // Fallback darurat ke BarangJasa jika masih kosong
     if (matchedKriteria.length === 0) {
-        matchedKriteria = DEFAULT_KRITERIA.filter(k => !isAdminOnlyCriteria(k) && k.kategori === 'BarangJasa');
+        matchedKriteria = DEFAULT_KRITERIA.filter(k => (isAdmin || !isAdminOnlyCriteria(k)) && k.kategori === 'BarangJasa');
     }
 
     ratings = {};
@@ -2138,6 +2153,7 @@ function renderDynamicForm(vendorName, timelinessInfo = null) {
         const isRedundantDesc = !rawDesc || rawDesc.toLowerCase() === `penilaian ${k.kriteria}`.toLowerCase();
         const rubric = getCriteriaRubric(k);
         activeCriteriaRubrics[k.id] = rubric;
+        const isInternalItem = isAdminOnlyCriteria(k);
 
         const isTimelinessQuestion = isTimelinessCriteriaText(k.kriteria, k.id);
         const poSuggestBanner = (isTimelinessQuestion && timelinessInfo)
@@ -2149,9 +2165,10 @@ function renderDynamicForm(vendorName, timelinessInfo = null) {
 
         return `
         <div class="q-card" id="qcard_${esc(k.id)}">
-            <div class="q-label">
+            <div class="q-label flex-wrap">
                 <span class="q-num">${idx + 1}</span>
                 <span>${esc(k.kriteria)}</span>
+                ${isInternalItem ? `<span class="ml-1 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">🔒 Internal</span>` : ''}
             </div>
             ${!isRedundantDesc ? `<div class="q-desc">${esc(rawDesc)}</div>` : ''}
             ${poSuggestBanner}

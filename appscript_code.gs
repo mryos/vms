@@ -1671,10 +1671,24 @@ function isCriteriaAdminOnly(qText, tag) {
   var t = (qText || '').toString().toLowerCase();
   return t.indexOf('dokumen legal') !== -1 ||
          t.indexOf('dokumen transaksi') !== -1 ||
+         t.indexOf('dokumen pembayaran') !== -1 ||
          t.indexOf('validasi dokumen') !== -1 ||
          t.indexOf('kelengkapan & validasi') !== -1 ||
+         t.indexOf('legalitas') !== -1 ||
+         t.indexOf('financial') !== -1 ||
+         t.indexOf('finansial') !== -1 ||
+         t.indexOf('tempo pembayaran') !== -1 ||
+         t.indexOf('perbandingan harga') !== -1 ||
+         t.indexOf('harga') !== -1 ||
+         t.indexOf('manajemen anggaran') !== -1 ||
+         t.indexOf('anggaran') !== -1 ||
+         t.indexOf('efektivitas budget') !== -1 ||
+         t.indexOf('roi') !== -1 ||
+         t.indexOf('dokumentasi & administrasi') !== -1 ||
          t.indexOf('[admin]') !== -1 ||
-         t.indexOf('(admin)') !== -1;
+         t.indexOf('(admin)') !== -1 ||
+         t.indexOf('[internal]') !== -1 ||
+         t.indexOf('(internal)') !== -1;
 }
 
 function getKriteriaPenilaian(ss) {
