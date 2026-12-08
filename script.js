@@ -1687,22 +1687,25 @@ function openModal(vendorName, period = null) {
     }
 
     // Render form dinamis berdasarkan kriteria & kategori vendor
+    const timelinessInfo = getTimelinessSuggestionFromOrders(vendorName, activePeriod);
     try {
-        renderDynamicForm(vendorName);
+        renderDynamicForm(vendorName, timelinessInfo);
     } catch (e) {
         console.error('renderDynamicForm error:', e);
     }
 
-    // Auto-suggest rating ketepatan waktu jika vendor memiliki PO stats dan kriterianya aktif
+    // Auto-suggest rating ketepatan waktu berdasarkan selisih hari PO (pas waktu = 3★, lebih cepat = 5★)
     try {
-        const vStats = getVendorPoStats(vendorName, activePeriod);
-        if (vStats && vStats.totalPo > 0 && ratings && 'ketepatanWaktu' in ratings) {
-            let suggestVal = 2;
-            if (vStats.onTimeRatePct >= 90) suggestVal = 5;
-            else if (vStats.onTimeRatePct >= 75) suggestVal = 4;
-            else if (vStats.onTimeRatePct >= 50) suggestVal = 3;
-            autoSuggestRating('ketepatanWaktu', suggestVal);
+        if (timelinessInfo && timelinessInfo.suggestedStars > 0 && ratings) {
+            const timeKey = Object.keys(ratings).find(k =>
+                k.toLowerCase().includes('ketepatanwaktu') ||
+                k.toLowerCase().includes('ketepatan_waktu')
+            );
+            if (timeKey) {
+                autoSuggestRating(timeKey, timelinessInfo.suggestedStars);
+            }
         }
+        updateLiveAssessmentSummary();
     } catch (e) {
         console.warn('autoSuggest error:', e);
     }
@@ -1838,7 +1841,212 @@ function isAdminOnlyCriteria(k) {
            text.includes('(admin)');
 }
 
-function renderDynamicForm(vendorName) {
+// =====================================================
+// PANDUAN RUBRIK SKOR BINTANG (1–5) & SARAN KETEPATAN WAKTU PO
+// =====================================================
+const RUBRIC_CATALOG = {
+    waktu: {
+        1: 'Telat > 7 hari dari jadwal / gagal kirim',
+        2: 'Telat 1–7 hari dari jadwal yang disepakati',
+        3: 'Datang pas pada waktunya (sesuai jadwal PO/kontrak)',
+        4: 'Datang pas waktu + proaktif beri update / konfirmasi resi',
+        5: 'Datang lebih cepat dari jadwal PO / siap bantu order urgent'
+    },
+    garansi: {
+        1: 'Tidak ada garansi / tidak ada layanan purna jual',
+        2: 'Garansi sangat singkat (< 3 bulan) atau proses klaim sulit',
+        3: 'Garansi standar (3–6 bulan) sesuai ketentuan umum',
+        4: 'Garansi ≥ 1 tahun + respon klaim/servis cepat (≤ 1×24 jam)',
+        5: 'Garansi > 1–2 tahun atau ada unit pengganti (swap) langsung'
+    },
+    kualitas: {
+        1: 'Banyak cacat / tidak sesuai spesifikasi & ditolak',
+        2: 'Ada cacat minor / butuh revisi atau perbaikan berulang',
+        3: '100% sesuai spesifikasi & standar PO/brief tanpa cacat',
+        4: 'Hasil rapi di atas standar umum, minim atau nol revisi',
+        5: 'Kualitas unggul/premium + memberi rekomendasi peningkatan mutu'
+    },
+    harga: {
+        1: '> 15% lebih mahal dari harga pasar tanpa alasan jelas',
+        2: 'Sedikit di atas harga pasar & negosiasi kaku',
+        3: 'Harga wajar sesuai pasar dan anggaran perusahaan',
+        4: 'Lebih kompetitif dari rata-rata pasar / termin pembayaran fleksibel',
+        5: 'Harga terbaik + diskon, bonus, gratis ongkir, atau TOP panjang'
+    },
+    pelayanan: {
+        1: 'Sulit dihubungi (> 2 hari kerja tanpa respon)',
+        2: 'Respon lambat (> 24 jam) / harus di-follow up berkali-kali',
+        3: 'Respon normal di jam kerja (maks. 1×24 jam)',
+        4: 'Cepat tanggap (< 4 jam), ramah, dan komunikatif',
+        5: 'Respon kilat (< 1 jam), solutif & proaktif update progress'
+    },
+    kelengkapan: {
+        1: 'Jumlah kurang / kemasan atau dokumen rusak parah',
+        2: 'Ada selisih minor / kemasan & dokumen kurang lengkap',
+        3: 'Jumlah & dokumen pas 100% sesuai PO, kemasan aman standar',
+        4: 'Kemasan rapi/aman + label & dokumen administrasi sangat jelas',
+        5: 'Kemasan ekstra aman, sangat tertata & ketersediaan stok selalu siap'
+    },
+    revisi: {
+        1: 'Menolak revisi / sangat kaku terhadap penyesuaian',
+        2: 'Revisi lambat atau mengenakan biaya tambahan tidak wajar',
+        3: 'Bersedia revisi & menampung perubahan sesuai kesepakatan',
+        4: 'Fleksibel menampung perubahan mendadak & ide cukup segar',
+        5: 'Revisi kilat, sangat adaptif & aktif menawarkan solusi kreatif'
+    },
+    dampak: {
+        1: 'Hasil jauh di bawah target / tidak memberikan dampak',
+        2: 'Hasil masih di bawah ekspektasi & target awal',
+        3: 'Mencapai target standar yang disepakati (100%)',
+        4: 'Melampaui target awal dengan hasil yang sangat positif',
+        5: 'Dampak luar biasa / melampaui target secara signifikan'
+    },
+    umum: {
+        1: 'Jauh di bawah standar / banyak kendala',
+        2: 'Kurang memenuhi standar, masih perlu perbaikan',
+        3: 'Memenuhi standar 100% sesuai kesepakatan',
+        4: 'Di atas standar dengan nilai tambah yang baik',
+        5: 'Sangat unggul & jauh melampaui ekspektasi'
+    }
+};
+
+const activeCriteriaRubrics = {};
+
+function getCriteriaRubric(k) {
+    // Jika dari spreadsheet suatu saat ada field rubrik terstruktur, pakai terlebih dahulu
+    if (k && k.rubrik && typeof k.rubrik === 'object') return k.rubrik;
+
+    const text = `${(k && k.id) || ''} ${(k && k.kriteria) || ''} ${(k && k.deskripsi) || ''}`.toLowerCase();
+
+    if (text.includes('ketepatan') || text.includes('waktu') || text.includes('jadwal') || text.includes('timeline')) {
+        return RUBRIC_CATALOG.waktu;
+    }
+    if (text.includes('garansi') || text.includes('purna jual') || text.includes('pemeliharaan')) {
+        return RUBRIC_CATALOG.garansi;
+    }
+    if (text.includes('harga') || text.includes('anggaran') || text.includes('roi') || text.includes('lisensi')) {
+        return RUBRIC_CATALOG.harga;
+    }
+    if (text.includes('pelayanan') || text.includes('responsiv') || text.includes('komunikasi') || text.includes('dukungan') || text.includes('koordinasi') || text.includes('profesional') || text.includes('tim & sdm')) {
+        return RUBRIC_CATALOG.pelayanan;
+    }
+    if (text.includes('kelengkapan') || text.includes('stok') || text.includes('kemasan') || text.includes('peralatan') || text.includes('venue') || text.includes('dokumentasi') || text.includes('keamanan & keselamatan')) {
+        return RUBRIC_CATALOG.kelengkapan;
+    }
+    if (text.includes('revisi') || text.includes('fleksibilitas') || text.includes('kreativitas') || text.includes('konsep') || text.includes('strategi') || text.includes('inovasi') || text.includes('metodologi') || text.includes('problem') || text.includes('penanganan masalah') || text.includes('training') || text.includes('transfer')) {
+        return RUBRIC_CATALOG.revisi;
+    }
+    if (text.includes('dampak') || text.includes('engagement') || text.includes('jangkauan') || text.includes('audiens') || text.includes('pengaruh') || text.includes('skalabilitas') || text.includes('ux') || text.includes('pemahaman') || text.includes('seo') || text.includes('media sosial')) {
+        return RUBRIC_CATALOG.dampak;
+    }
+    if (text.includes('kualitas') || text.includes('kesesuaian') || text.includes('spesifikasi') || text.includes('spek') || text.includes('visual') || text.includes('desain') || text.includes('editing') || text.includes('laporan') || text.includes('analisa') || text.includes('stabilitas') || text.includes('keamanan') || text.includes('hasil akhir') || text.includes('konsistensi') || text.includes('konten') || text.includes('eksekusi')) {
+        return RUBRIC_CATALOG.kualitas;
+    }
+    return RUBRIC_CATALOG.umum;
+}
+
+function parseOrderDateStrict(val) {
+    if (!val) return null;
+    const s = val.toString().trim();
+    if (!s || s === '-' || s.toLowerCase().includes('belum')) return null;
+
+    const iso = s.match(/^(\d{4})[\/\-](\d{1,2})[\/\-](\d{1,2})/);
+    if (iso) {
+        const d = new Date(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
+        return isNaN(d.getTime()) ? null : d;
+    }
+    const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+    if (dmy) {
+        const d = new Date(parseInt(dmy[3], 10), parseInt(dmy[2], 10) - 1, parseInt(dmy[1], 10));
+        return isNaN(d.getTime()) ? null : d;
+    }
+    const d = new Date(s);
+    if (isNaN(d.getTime())) return null;
+    d.setHours(0, 0, 0, 0);
+    return d;
+}
+
+/**
+ * Menghitung saran bintang ketepatan waktu dari data PO periode aktif:
+ * - Lebih cepat datang dari jadwal -> 5 bintang
+ * - Pas waktunya (tepat tanggal estimasi) -> 3 bintang
+ * - Telat 1–7 hari -> 2 bintang
+ * - Telat > 7 hari -> 1 bintang
+ */
+function getTimelinessSuggestionFromOrders(vendorName, period) {
+    const poInfo = getAllOrdersForVendor(vendorName, period);
+    const orders = (poInfo && Array.isArray(poInfo.orders)) ? poInfo.orders : [];
+    if (orders.length === 0) return null;
+
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    let earlyCount = 0;
+    let exactCount = 0;
+    let lateMinorCount = 0;
+    let lateMajorCount = 0;
+    let evaluatedCount = 0;
+
+    orders.forEach(o => {
+        const expD = parseOrderDateStrict(o.expectedDate);
+        const effD = parseOrderDateStrict(o.effectiveDate);
+        if (!expD) return;
+
+        if (effD) {
+            const diffDays = Math.round((effD - expD) / 86400000);
+            evaluatedCount++;
+            if (diffDays <= -1) earlyCount++;
+            else if (diffDays === 0) exactCount++;
+            else if (diffDays <= 7) lateMinorCount++;
+            else lateMajorCount++;
+        } else if (today > expD) {
+            const overdueDays = Math.round((today - expD) / 86400000);
+            evaluatedCount++;
+            if (overdueDays <= 7) lateMinorCount++;
+            else lateMajorCount++;
+        }
+    });
+
+    if (evaluatedCount === 0) return null;
+
+    let suggestedStars = 3;
+    let summaryText = '';
+
+    if (lateMajorCount > 0 && lateMajorCount >= evaluatedCount / 2) {
+        suggestedStars = 1;
+        summaryText = `${lateMajorCount} dari ${evaluatedCount} PO terlambat > 7 hari`;
+    } else if (lateMinorCount + lateMajorCount > 0 && (lateMinorCount + lateMajorCount) > (earlyCount + exactCount)) {
+        suggestedStars = 2;
+        summaryText = `${lateMinorCount + lateMajorCount} dari ${evaluatedCount} PO melewati jadwal`;
+    } else if (earlyCount > 0 && lateMinorCount === 0 && lateMajorCount === 0 && earlyCount >= exactCount) {
+        suggestedStars = 5;
+        summaryText = `${earlyCount} dari ${evaluatedCount} PO datang lebih cepat dari jadwal`;
+    } else if (earlyCount > 0 && (lateMinorCount + lateMajorCount) === 0) {
+        suggestedStars = 4;
+        summaryText = `${earlyCount} lebih cepat & ${exactCount} pas jadwal`;
+    } else if (lateMinorCount === 0 && lateMajorCount === 0) {
+        suggestedStars = 3;
+        summaryText = `${exactCount} dari ${evaluatedCount} PO datang pas sesuai jadwal`;
+    } else {
+        suggestedStars = 3;
+        summaryText = `${earlyCount + exactCount} tepat waktu, ${lateMinorCount + lateMajorCount} terlambat`;
+    }
+
+    return {
+        suggestedStars,
+        summaryText,
+        evaluatedCount
+    };
+}
+
+function toggleRubricDrawer(kriteriaId) {
+    const drawer = document.getElementById(`rubric_${kriteriaId}`);
+    if (drawer) {
+        drawer.classList.toggle('open');
+    }
+}
+
+function renderDynamicForm(vendorName, timelinessInfo = null) {
     const container = document.getElementById('questionsContainer');
     if (!container) return;
 
@@ -1864,29 +2072,124 @@ function renderDynamicForm(vendorName) {
     }
 
     ratings = {};
+    for (const key in activeCriteriaRubrics) delete activeCriteriaRubrics[key];
 
     container.innerHTML = matchedKriteria.map((k, idx) => {
         ratings[k.id] = 0;
         const desc = k.deskripsi || ('Penilaian ' + k.kriteria);
+        const rubric = getCriteriaRubric(k);
+        activeCriteriaRubrics[k.id] = rubric;
+
+        const isTimelinessQuestion = k.id.toLowerCase().includes('ketepatanwaktu') ||
+            (k.kriteria || '').toLowerCase().includes('ketepatan waktu');
+        const poSuggestBanner = (isTimelinessQuestion && timelinessInfo)
+            ? `<div class="mt-2 mb-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-medium">
+                    <span>📊</span>
+                    <span>Data PO: <strong>${esc(timelinessInfo.summaryText)}</strong> → Saran otomatis: <strong>${'★'.repeat(timelinessInfo.suggestedStars)}${'☆'.repeat(5 - timelinessInfo.suggestedStars)} (${timelinessInfo.suggestedStars}/5)</strong></span>
+               </div>`
+            : '';
+
+        const rubricRowsHtml = [1, 2, 3, 4, 5].map(lvl => `
+            <div class="rubric-row" data-rubric-for="${esc(k.id)}" data-val="${lvl}" onclick="selectRatingFromRubric('${esc(k.id)}', ${lvl})">
+                <span class="shrink-0 font-bold text-amber-500 w-10">★ ${lvl}</span>
+                <span class="flex-1">${esc(rubric[lvl] || '-')}</span>
+            </div>
+        `).join('');
+
         return `
         <div class="q-card" id="qcard_${esc(k.id)}">
-            <div class="q-label">
-                <span class="q-num">${idx + 1}</span>
-                ${esc(k.kriteria)}
+            <div class="flex items-start justify-between gap-2">
+                <div class="q-label">
+                    <span class="q-num">${idx + 1}</span>
+                    <span>${esc(k.kriteria)}</span>
+                </div>
+                <button type="button" onclick="toggleRubricDrawer('${esc(k.id)}')" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 transition cursor-pointer" title="Lihat panduan skor bintang 1–5">
+                    <span>ℹ️</span>
+                    <span>Panduan</span>
+                </button>
             </div>
             <div class="q-desc">${esc(desc)}</div>
+            ${poSuggestBanner}
             <div class="stars" data-name="${esc(k.id)}" data-label="${esc(k.kriteria)}">
-                <span class="star" data-v="1" title="1 - Sangat Kurang">&#9733;</span>
-                <span class="star" data-v="2" title="2 - Kurang">&#9733;</span>
-                <span class="star" data-v="3" title="3 - Cukup">&#9733;</span>
-                <span class="star" data-v="4" title="4 - Baik">&#9733;</span>
-                <span class="star" data-v="5" title="5 - Sangat Baik">&#9733;</span>
+                <span class="star" data-v="1" title="1 ★ - ${esc(rubric[1] || 'Sangat Kurang')}">&#9733;</span>
+                <span class="star" data-v="2" title="2 ★ - ${esc(rubric[2] || 'Kurang')}">&#9733;</span>
+                <span class="star" data-v="3" title="3 ★ - ${esc(rubric[3] || 'Sesuai Standar')}">&#9733;</span>
+                <span class="star" data-v="4" title="4 ★ - ${esc(rubric[4] || 'Baik')}">&#9733;</span>
+                <span class="star" data-v="5" title="5 ★ - ${esc(rubric[5] || 'Sangat Baik')}">&#9733;</span>
                 <span class="star-score-badge" id="badge_${esc(k.id)}"></span>
+            </div>
+            <div class="star-hint-bar" id="hint_${esc(k.id)}">Arahkan kursor / ketuk bintang untuk melihat panduan skor.</div>
+            <div class="rubric-drawer" id="rubric_${esc(k.id)}">
+                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1">Panduan Penilaian (Klik baris untuk memilih skor)</div>
+                ${rubricRowsHtml}
             </div>
         </div>`;
     }).join('');
 
     initDynamicStars();
+    updateLiveAssessmentSummary();
+}
+
+function selectRatingFromRubric(kriteriaId, val) {
+    const group = document.querySelector(`.stars[data-name="${kriteriaId}"]`);
+    if (group) {
+        setStarRating(group, val);
+    }
+}
+
+function updateStarHintBar(kriteriaId, val) {
+    const hintEl = document.getElementById(`hint_${kriteriaId}`);
+    if (!hintEl) return;
+
+    const rubric = activeCriteriaRubrics[kriteriaId] || RUBRIC_CATALOG.umum;
+    const numericVal = parseInt(val) || 0;
+
+    hintEl.className = 'star-hint-bar' + (numericVal > 0 ? ` lvl-${numericVal}` : '');
+    if (numericVal > 0) {
+        hintEl.innerHTML = `<strong>★ ${numericVal}/5:</strong> ${esc(rubric[numericVal] || '')}`;
+    } else {
+        hintEl.textContent = 'Arahkan kursor / ketuk bintang untuk melihat panduan skor.';
+    }
+}
+
+function updateLiveAssessmentSummary() {
+    const progEl = document.getElementById('liveProgressText');
+    const avgEl = document.getElementById('liveAvgText');
+    const catatanHint = document.getElementById('catatanHintLabel');
+
+    const keys = Object.keys(ratings);
+    const total = keys.length;
+    const filledVals = keys.map(k => ratings[k]).filter(v => v > 0);
+    const filledCount = filledVals.length;
+    const hasLowScore = filledVals.some(v => v <= 2);
+
+    if (progEl) {
+        progEl.textContent = `Terisi: ${filledCount} / ${total} kriteria`;
+        progEl.className = filledCount === total && total > 0
+            ? 'font-bold text-emerald-700'
+            : 'font-semibold text-slate-600';
+    }
+
+    if (avgEl) {
+        if (filledCount > 0) {
+            const avg = filledVals.reduce((a, b) => a + b, 0) / filledCount;
+            const avgText = avg.toFixed(2);
+            const pred = getPredikat(avg);
+            avgEl.textContent = `Rata-rata sementara: ${avgText} / 5.0 (${pred})`;
+        } else {
+            avgEl.textContent = 'Rata-rata sementara: -';
+        }
+    }
+
+    if (catatanHint) {
+        if (hasLowScore) {
+            catatanHint.textContent = '⚠️ Ada skor ≤ 2★ — mohon jelaskan kendalanya di catatan';
+            catatanHint.className = 'text-xs font-semibold text-amber-600 ml-1';
+        } else {
+            catatanHint.textContent = '(opsional)';
+            catatanHint.className = 'text-xs font-normal text-gray-400 ml-1';
+        }
+    }
 }
 
 function setStarRating(group, val) {
@@ -1906,7 +2209,7 @@ function setStarRating(group, val) {
             const predikatMap = {
                 1: '1 / 5 (Sangat Kurang)',
                 2: '2 / 5 (Kurang)',
-                3: '3 / 5 (Cukup)',
+                3: '3 / 5 (Sesuai Standar)',
                 4: '4 / 5 (Baik)',
                 5: '5 / 5 (Sangat Baik)'
             };
@@ -1917,6 +2220,14 @@ function setStarRating(group, val) {
             badge.classList.remove('show');
         }
     }
+
+    // Highlight pilihan di rubric drawer
+    document.querySelectorAll(`.rubric-row[data-rubric-for="${name}"]`).forEach(row => {
+        row.classList.toggle('selected', parseInt(row.dataset.val) === numericVal);
+    });
+
+    updateStarHintBar(name, numericVal);
+    updateLiveAssessmentSummary();
 }
 
 function initDynamicStars() {
@@ -1925,12 +2236,13 @@ function initDynamicStars() {
         const stars = group.querySelectorAll('.star');
 
         stars.forEach(star => {
-            // Mouse hover visual feedback
+            // Mouse hover visual feedback + update hint bar
             star.addEventListener('mouseenter', () => {
                 const val = parseInt(star.dataset.v);
                 stars.forEach(s => {
                     s.classList.toggle('hover', parseInt(s.dataset.v) <= val);
                 });
+                updateStarHintBar(name, val);
             });
 
             // Click listener (Desktop & Mobile)
@@ -1947,13 +2259,14 @@ function initDynamicStars() {
             star.addEventListener('touchend', handleSelect, { passive: false });
         });
 
-        // Mouse leave restore current selection
+        // Mouse leave restore current selection & hint bar
         group.addEventListener('mouseleave', () => {
             const currentVal = ratings[name] || 0;
             stars.forEach(s => {
                 s.classList.remove('hover');
                 s.classList.toggle('active', parseInt(s.dataset.v) <= currentVal);
             });
+            updateStarHintBar(name, currentVal);
         });
     });
 }
@@ -1964,6 +2277,7 @@ function autoSuggestRating(categoryName, value) {
         setStarRating(group, value);
     } else {
         ratings[categoryName] = value;
+        updateLiveAssessmentSummary();
     }
 }
 
@@ -2144,6 +2458,7 @@ function resetForm() {
     ratings = {};
     document.getElementById('assessmentForm').reset();
     document.querySelectorAll('.star').forEach(s => s.classList.remove('active', 'hover'));
+    updateLiveAssessmentSummary();
 }
 
 function showToast(msg, type = 'info') {
