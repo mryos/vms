@@ -1673,6 +1673,7 @@ function isCriteriaAdminOnly(qText, tag) {
          t.indexOf('dokumen transaksi') !== -1 ||
          t.indexOf('dokumen pembayaran') !== -1 ||
          t.indexOf('validasi dokumen') !== -1 ||
+         t.indexOf('validasi audience') !== -1 ||
          t.indexOf('kelengkapan & validasi') !== -1 ||
          t.indexOf('legalitas') !== -1 ||
          t.indexOf('financial') !== -1 ||
@@ -1684,6 +1685,10 @@ function isCriteriaAdminOnly(qText, tag) {
          t.indexOf('anggaran') !== -1 ||
          t.indexOf('efektivitas budget') !== -1 ||
          t.indexOf('roi') !== -1 ||
+         t.indexOf('dampak terhadap penjualan') !== -1 ||
+         t.indexOf('keamanan sistem') !== -1 ||
+         t.indexOf('skalabilitas solusi') !== -1 ||
+         t.indexOf('dokumentasi teknis') !== -1 ||
          t.indexOf('dokumentasi & administrasi') !== -1 ||
          t.indexOf('[admin]') !== -1 ||
          t.indexOf('(admin)') !== -1 ||

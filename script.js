@@ -1862,8 +1862,8 @@ function processVendorData(vendorData) {
     }
 }
 
-// Helper: Periksa apakah kriteria hanya diperuntukkan bagi Internal / Admin
-// (seperti Dokumen Legal, Dokumen Transaksi/Pembayaran, Perbandingan Harga, & Tempo Finansial)
+// Helper: Periksa apakah kriteria hanya diperuntukkan bagi Internal / Admin di semua kategori
+// (seperti Legalitas, Dokumen Transaksi/Teknis, Harga/Anggaran/ROI, Finansial, & Audit Teknis)
 function isAdminOnlyCriteria(k) {
     if (!k) return false;
     if (k.adminOnly === true || k.admin_only === true || k.isAdminOnly === true) return true;
@@ -1874,6 +1874,7 @@ function isAdminOnlyCriteria(k) {
            text.includes('dokumen transaksi') ||
            text.includes('dokumen pembayaran') ||
            text.includes('validasi dokumen') ||
+           text.includes('validasi audience') ||
            text.includes('kelengkapan & validasi') ||
            text.includes('legalitas') ||
            text.includes('financial') ||
@@ -1885,6 +1886,10 @@ function isAdminOnlyCriteria(k) {
            text.includes('anggaran') ||
            text.includes('efektivitas budget') ||
            text.includes('roi') ||
+           text.includes('dampak terhadap penjualan') ||
+           text.includes('keamanan sistem') ||
+           text.includes('skalabilitas solusi') ||
+           text.includes('dokumentasi teknis') ||
            text.includes('dokumentasi & administrasi') ||
            text.includes('[admin]') ||
            text.includes('(admin)') ||
@@ -2124,30 +2129,45 @@ function renderDynamicForm(vendorName, timelinessInfo = null) {
     const vendorCat = getVendorCategory(vendorName);
     const isAdmin = (currentPin === '9999' || currentPin === 'admin');
     
-    // User penilai biasa hanya menilai aspek operasional/kondisi barang yang dialami langsung;
-    // Aspek internal (legalitas, dokumen transaksi/pembayaran, harga, finansial) hanya muncul untuk Admin/Internal.
-    let matchedKriteria = (kriteriaList || []).filter(k => {
-        if (!isAdmin && isAdminOnlyCriteria(k)) return false;
+    // Kumpulkan semua kriteria untuk kategori vendor ini terlebih dahulu
+    let allCatKriteria = (kriteriaList || []).filter(k => {
         if (k.vendorSpesifik && k.vendorSpesifik.trim() !== '') {
             return k.vendorSpesifik.toLowerCase().trim() === vendorName.toLowerCase().trim();
         }
         return normalizeCategory(k.kategori) === vendorCat;
     });
 
-    // Jika tidak ditemukan di kriteriaList (atau kriteriaList dari server kosong), ambil dari DEFAULT_KRITERIA
-    if (matchedKriteria.length === 0) {
-        matchedKriteria = DEFAULT_KRITERIA.filter(k => (isAdmin || !isAdminOnlyCriteria(k)) && normalizeCategory(k.kategori) === vendorCat);
+    if (allCatKriteria.length === 0) {
+        allCatKriteria = DEFAULT_KRITERIA.filter(k => normalizeCategory(k.kategori) === vendorCat);
+    }
+    if (allCatKriteria.length === 0) {
+        allCatKriteria = DEFAULT_KRITERIA.filter(k => k.kategori === 'BarangJasa');
     }
 
-    // Fallback darurat ke BarangJasa jika masih kosong
+    // User penilai biasa hanya menilai aspek operasional/kondisi barang yang dialami langsung;
+    // Aspek internal (legalitas, dokumen, harga/anggaran, finansial, audit teknis) hanya muncul untuk Admin/Internal.
+    let matchedKriteria = isAdmin
+        ? allCatKriteria
+        : allCatKriteria.filter(k => !isAdminOnlyCriteria(k));
+
+    // Safety fallback jika semua terfilter (seharusnya tidak terjadi)
     if (matchedKriteria.length === 0) {
-        matchedKriteria = DEFAULT_KRITERIA.filter(k => (isAdmin || !isAdminOnlyCriteria(k)) && k.kategori === 'BarangJasa');
+        matchedKriteria = allCatKriteria;
     }
+
+    const hiddenInternalCount = allCatKriteria.length - matchedKriteria.length;
 
     ratings = {};
     for (const key in activeCriteriaRubrics) delete activeCriteriaRubrics[key];
 
-    container.innerHTML = matchedKriteria.map((k, idx) => {
+    const scopeNoticeHtml = (!isAdmin && hiddenInternalCount > 0)
+        ? `<div class="mb-3 px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-[11.5px] text-slate-600 flex items-center gap-2">
+                <span>🛡️</span>
+                <span>Menampilkan <strong>${matchedKriteria.length} poin penilaian user</strong> (${hiddenInternalCount} poin internal seperti legalitas, dokumen, &amp; harga/finansial dinilai terpisah oleh tim internal).</span>
+           </div>`
+        : '';
+
+    container.innerHTML = scopeNoticeHtml + matchedKriteria.map((k, idx) => {
         ratings[k.id] = 0;
         const rawDesc = (k.deskripsi || '').trim();
         const isRedundantDesc = !rawDesc || rawDesc.toLowerCase() === `penilaian ${k.kriteria}`.toLowerCase();
