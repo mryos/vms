@@ -437,6 +437,12 @@ async function refreshPoStatsFromServer(pin) {
                 localStorage.setItem('ethos_categories', JSON.stringify(categoriesList));
                 renderCategoryChips(categoriesList);
             }
+
+            // 5. Jika modal penilaian sedang terbuka, segarkan panel Riwayat PO & saran ketepatan waktu
+            const modalBgEl = document.getElementById('modalBg');
+            if (selectedVendor && modalBgEl && modalBgEl.classList.contains('show')) {
+                renderVendorPoPanel(selectedVendor, currentAssessmentPeriod);
+            }
         }
     } catch (err) {
         console.warn('Background data refresh gagal:', err);
@@ -1113,40 +1119,71 @@ function getAllOrdersForVendor(vendorName, targetPeriod = null) {
     if (!vendorName) return { orders: [], period: period };
 
     let foundOrders = [];
+    let resolvedPeriod = period;
 
-    // 1. Jika ada targetPeriod tertentu (bukan 'all')
-    if (period && period !== 'all' && serverPeriods && serverPeriods[period]) {
-        const cur = serverPeriods[period];
-        if (cur.rawOrders && cur.rawOrders.length > 0) {
-            foundOrders = cur.rawOrders.filter(o => isSameVendor(o.vendor, vendorName));
-        }
-        if (foundOrders.length === 0 && cur.poStats && cur.poStats.vendorMap) {
-            for (let k in cur.poStats.vendorMap) {
-                if (isSameVendor(k, vendorName)) {
-                    foundOrders = cur.poStats.vendorMap[k].recentOrders || [];
+    // 1. Jika ada targetPeriod tertentu (bukan 'all'), cari di serverPeriods (cocokkan key, id, label, atau sheetName)
+    if (period && period !== 'all' && serverPeriods) {
+        let cur = serverPeriods[period];
+        if (!cur) {
+            const pNorm = period.toString().toLowerCase().trim();
+            for (let pk in serverPeriods) {
+                const candidate = serverPeriods[pk];
+                if (!candidate) continue;
+                if ([pk, candidate.id, candidate.label, candidate.sheetName].some(x => x && x.toString().toLowerCase().trim() === pNorm)) {
+                    cur = candidate;
                     break;
                 }
             }
         }
-    } else {
-        // 2. Jika 'all', cari di seluruh periode atau allRawOrders
+        if (cur) {
+            if (cur.rawOrders && cur.rawOrders.length > 0) {
+                foundOrders = cur.rawOrders.filter(o => isSameVendor(o.vendor, vendorName));
+            }
+            if (foundOrders.length === 0 && cur.poStats && cur.poStats.vendorMap) {
+                for (let k in cur.poStats.vendorMap) {
+                    if (isSameVendor(k, vendorName)) {
+                        foundOrders = cur.poStats.vendorMap[k].recentOrders || [];
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 1b. Jika belum ketemu di serverPeriods[period], cek allRawOrders untuk periode tersebut
+        if (foundOrders.length === 0 && Array.isArray(allRawOrders) && allRawOrders.length > 0) {
+            const pNorm = period.toString().toLowerCase().trim();
+            foundOrders = allRawOrders.filter(o =>
+                isSameVendor(o.vendor, vendorName) &&
+                o.periode && o.periode.toString().toLowerCase().trim() === pNorm
+            );
+        }
+    }
+
+    // 2. Jika 'all' atau masih kosong pada periode terpilih, cari di allRawOrders & seluruh serverPeriods
+    if (foundOrders.length === 0) {
         if (Array.isArray(allRawOrders) && allRawOrders.length > 0) {
             foundOrders = allRawOrders.filter(o => isSameVendor(o.vendor, vendorName));
+            if (foundOrders.length > 0 && period && period !== 'all') {
+                resolvedPeriod = 'Semua Periode';
+            }
         }
         if (foundOrders.length === 0 && serverPeriods) {
             for (let pk in serverPeriods) {
                 const cur = serverPeriods[pk];
-                if (cur.rawOrders && cur.rawOrders.length > 0) {
+                if (cur && cur.rawOrders && cur.rawOrders.length > 0) {
                     const match = cur.rawOrders.filter(o => isSameVendor(o.vendor, vendorName));
                     if (match.length > 0) {
                         foundOrders = foundOrders.concat(match);
                     }
                 }
             }
+            if (foundOrders.length > 0 && period && period !== 'all') {
+                resolvedPeriod = 'Semua Periode';
+            }
         }
     }
 
-    // 3. Fallback: cek di poStats global
+    // 3. Fallback terakhir: cek di poStats global
     if (foundOrders.length === 0 && poStats && poStats.vendorMap) {
         for (let k in poStats.vendorMap) {
             if (isSameVendor(k, vendorName)) {
@@ -1156,7 +1193,7 @@ function getAllOrdersForVendor(vendorName, targetPeriod = null) {
         }
     }
 
-    return { orders: foundOrders, period: period };
+    return { orders: foundOrders, period: resolvedPeriod };
 }
 
 /**
