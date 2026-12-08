@@ -1700,9 +1700,7 @@ function openModal(vendorName, period = null) {
             const timeKey = Object.keys(ratings).find(k => {
                 const starsEl = document.querySelector(`.stars[data-name="${k}"]`);
                 const lbl = (starsEl ? (starsEl.dataset.label || '') : k).toLowerCase();
-                return (lbl.includes('ketepatan') && lbl.includes('waktu')) ||
-                       k.toLowerCase().includes('ketepatanwaktu') ||
-                       k.toLowerCase().includes('ketepatan_waktu');
+                return isTimelinessCriteriaText(lbl, k);
             });
             if (timeKey) {
                 autoSuggestRating(timeKey, timelinessInfo.suggestedStars);
@@ -1849,6 +1847,7 @@ function isAdminOnlyCriteria(k) {
 // =====================================================
 const RUBRIC_CATALOG = {
     waktu: {
+        summary: '★3 Pas jadwal PO · ★5 Lebih cepat · ★1–2 Telat',
         1: 'Telat > 7 hari dari jadwal / gagal kirim',
         2: 'Telat 1–7 hari dari jadwal yang disepakati',
         3: 'Datang pas pada waktunya (sesuai jadwal PO/kontrak)',
@@ -1856,6 +1855,7 @@ const RUBRIC_CATALOG = {
         5: 'Datang lebih cepat dari jadwal PO / siap bantu order urgent'
     },
     garansi: {
+        summary: '★3 Garansi 3–6 bln · ★4 ≥1 thn · ★5 >1–2 thn / swap',
         1: 'Tidak ada garansi / tidak ada layanan purna jual',
         2: 'Garansi sangat singkat (< 3 bulan) atau proses klaim sulit',
         3: 'Garansi standar (3–6 bulan) sesuai ketentuan umum',
@@ -1863,6 +1863,7 @@ const RUBRIC_CATALOG = {
         5: 'Garansi > 1–2 tahun atau ada unit pengganti (swap) langsung'
     },
     kualitas: {
+        summary: '★3 Sesuai spek PO (100%) · ★5 Unggul + nilai tambah',
         1: 'Banyak cacat / tidak sesuai spesifikasi & ditolak',
         2: 'Ada cacat minor / butuh revisi atau perbaikan berulang',
         3: '100% sesuai spesifikasi & standar PO/brief tanpa cacat',
@@ -1870,6 +1871,7 @@ const RUBRIC_CATALOG = {
         5: 'Kualitas unggul/premium + memberi rekomendasi peningkatan mutu'
     },
     harga: {
+        summary: '★3 Wajar sesuai pasar · ★5 Paling kompetitif / ada bonus',
         1: '> 15% lebih mahal dari harga pasar tanpa alasan jelas',
         2: 'Sedikit di atas harga pasar & negosiasi kaku',
         3: 'Harga wajar sesuai pasar dan anggaran perusahaan',
@@ -1877,6 +1879,7 @@ const RUBRIC_CATALOG = {
         5: 'Harga terbaik + diskon, bonus, gratis ongkir, atau TOP panjang'
     },
     financial: {
+        summary: '★3 TOP 14–30 hari · ★5 TOP ≥ 45 hari & sangat fleksibel',
         1: 'Wajib bayar tunai/DP 100% di muka & syarat pembayaran sangat kaku',
         2: 'Tempo pembayaran sangat singkat (< 7 hari) atau kurang stabil',
         3: 'Tempo pembayaran standar (TOP 14–30 hari) sesuai ketentuan umum',
@@ -1884,6 +1887,7 @@ const RUBRIC_CATALOG = {
         5: 'Sangat fleksibel (TOP ≥ 45–60 hari) & kapasitas finansial sangat kuat'
     },
     pelayanan: {
+        summary: '★3 Respon ≤ 24 jam · ★5 Kilat (< 1 jam) & proaktif',
         1: 'Sulit dihubungi (> 2 hari kerja tanpa respon)',
         2: 'Respon lambat (> 24 jam) / harus di-follow up berkali-kali',
         3: 'Respon normal di jam kerja (maks. 1×24 jam)',
@@ -1891,6 +1895,7 @@ const RUBRIC_CATALOG = {
         5: 'Respon kilat (< 1 jam), solutif & proaktif update progress'
     },
     kelengkapan: {
+        summary: '★3 Jumlah & dokumen pas 100% · ★5 Ekstra aman & siap',
         1: 'Jumlah kurang / kemasan atau dokumen rusak parah',
         2: 'Ada selisih minor / kemasan & dokumen kurang lengkap',
         3: 'Jumlah & dokumen pas 100% sesuai PO, kemasan aman standar',
@@ -1898,6 +1903,7 @@ const RUBRIC_CATALOG = {
         5: 'Kemasan ekstra aman, sangat tertata & ketersediaan stok selalu siap'
     },
     revisi: {
+        summary: '★3 Sesuai kesepakatan · ★5 Revisi kilat & solutif',
         1: 'Menolak revisi / sangat kaku terhadap penyesuaian',
         2: 'Revisi lambat atau mengenakan biaya tambahan tidak wajar',
         3: 'Bersedia revisi & menampung perubahan sesuai kesepakatan',
@@ -1905,6 +1911,7 @@ const RUBRIC_CATALOG = {
         5: 'Revisi kilat, sangat adaptif & aktif menawarkan solusi kreatif'
     },
     dampak: {
+        summary: '★3 Capai target (100%) · ★5 Lampaui target signifikan',
         1: 'Hasil jauh di bawah target / tidak memberikan dampak',
         2: 'Hasil masih di bawah ekspektasi & target awal',
         3: 'Mencapai target standar yang disepakati (100%)',
@@ -1912,6 +1919,7 @@ const RUBRIC_CATALOG = {
         5: 'Dampak luar biasa / melampaui target secara signifikan'
     },
     umum: {
+        summary: '★3 Sesuai standar (100%) · ★5 Jauh melampaui ekspektasi',
         1: 'Jauh di bawah standar / banyak kendala',
         2: 'Kurang memenuhi standar, masih perlu perbaikan',
         3: 'Memenuhi standar 100% sesuai kesepakatan',
@@ -1919,6 +1927,13 @@ const RUBRIC_CATALOG = {
         5: 'Sangat unggul & jauh melampaui ekspektasi'
     }
 };
+
+function isTimelinessCriteriaText(lbl, id) {
+    const t = `${lbl || ''} ${id || ''}`.toLowerCase();
+    if (t.includes('tempo') || t.includes('pembayaran')) return false;
+    return t.includes('ketepatan') || t.includes('pengiriman') || t.includes('penyelesaian pekerjaan') ||
+           t.includes('ketepatanwaktu') || t.includes('ketepatan_waktu');
+}
 
 const activeCriteriaRubrics = {};
 
@@ -2052,13 +2067,6 @@ function getTimelinessSuggestionFromOrders(vendorName, period) {
     };
 }
 
-function toggleRubricDrawer(kriteriaId) {
-    const drawer = document.getElementById(`rubric_${kriteriaId}`);
-    if (drawer) {
-        drawer.classList.toggle('open');
-    }
-}
-
 function renderDynamicForm(vendorName, timelinessInfo = null) {
     const container = document.getElementById('questionsContainer');
     if (!container) return;
@@ -2089,65 +2097,41 @@ function renderDynamicForm(vendorName, timelinessInfo = null) {
 
     container.innerHTML = matchedKriteria.map((k, idx) => {
         ratings[k.id] = 0;
-        const desc = k.deskripsi || ('Penilaian ' + k.kriteria);
+        const rawDesc = (k.deskripsi || '').trim();
+        const isRedundantDesc = !rawDesc || rawDesc.toLowerCase() === `penilaian ${k.kriteria}`.toLowerCase();
         const rubric = getCriteriaRubric(k);
         activeCriteriaRubrics[k.id] = rubric;
 
-        const isTimelinessQuestion = k.id.toLowerCase().includes('ketepatanwaktu') ||
-            (k.kriteria || '').toLowerCase().includes('ketepatan waktu');
+        const isTimelinessQuestion = isTimelinessCriteriaText(k.kriteria, k.id);
         const poSuggestBanner = (isTimelinessQuestion && timelinessInfo)
-            ? `<div class="mt-2 mb-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-medium">
+            ? `<div class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-blue-50 border border-blue-200 text-[11px] text-blue-800 font-medium">
                     <span>📊</span>
-                    <span>Data PO: <strong>${esc(timelinessInfo.summaryText)}</strong> → Saran otomatis: <strong>${'★'.repeat(timelinessInfo.suggestedStars)}${'☆'.repeat(5 - timelinessInfo.suggestedStars)} (${timelinessInfo.suggestedStars}/5)</strong></span>
+                    <span>${esc(timelinessInfo.summaryText)} → Saran: <strong>★ ${timelinessInfo.suggestedStars}/5</strong></span>
                </div>`
             : '';
 
-        const rubricRowsHtml = [1, 2, 3, 4, 5].map(lvl => `
-            <div class="rubric-row" data-rubric-for="${esc(k.id)}" data-val="${lvl}" onclick="selectRatingFromRubric('${esc(k.id)}', ${lvl})">
-                <span class="shrink-0 font-bold text-amber-500 w-10">★ ${lvl}</span>
-                <span class="flex-1">${esc(rubric[lvl] || '-')}</span>
-            </div>
-        `).join('');
-
         return `
         <div class="q-card" id="qcard_${esc(k.id)}">
-            <div class="flex items-start justify-between gap-2">
-                <div class="q-label">
-                    <span class="q-num">${idx + 1}</span>
-                    <span>${esc(k.kriteria)}</span>
-                </div>
-                <button type="button" onclick="toggleRubricDrawer('${esc(k.id)}')" class="shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-700 border border-slate-200 transition cursor-pointer" title="Lihat panduan skor bintang 1–5">
-                    <span>ℹ️</span>
-                    <span>Panduan</span>
-                </button>
+            <div class="q-label">
+                <span class="q-num">${idx + 1}</span>
+                <span>${esc(k.kriteria)}</span>
             </div>
-            <div class="q-desc">${esc(desc)}</div>
+            ${!isRedundantDesc ? `<div class="q-desc">${esc(rawDesc)}</div>` : ''}
             ${poSuggestBanner}
             <div class="stars" data-name="${esc(k.id)}" data-label="${esc(k.kriteria)}">
-                <span class="star" data-v="1" title="1 ★ - ${esc(rubric[1] || 'Sangat Kurang')}">&#9733;</span>
-                <span class="star" data-v="2" title="2 ★ - ${esc(rubric[2] || 'Kurang')}">&#9733;</span>
-                <span class="star" data-v="3" title="3 ★ - ${esc(rubric[3] || 'Sesuai Standar')}">&#9733;</span>
-                <span class="star" data-v="4" title="4 ★ - ${esc(rubric[4] || 'Baik')}">&#9733;</span>
-                <span class="star" data-v="5" title="5 ★ - ${esc(rubric[5] || 'Sangat Baik')}">&#9733;</span>
+                <span class="star" data-v="1" title="★ 1 - ${esc(rubric[1] || 'Sangat Kurang')}">&#9733;</span>
+                <span class="star" data-v="2" title="★ 2 - ${esc(rubric[2] || 'Kurang')}">&#9733;</span>
+                <span class="star" data-v="3" title="★ 3 - ${esc(rubric[3] || 'Sesuai Standar')}">&#9733;</span>
+                <span class="star" data-v="4" title="★ 4 - ${esc(rubric[4] || 'Baik')}">&#9733;</span>
+                <span class="star" data-v="5" title="★ 5 - ${esc(rubric[5] || 'Sangat Baik')}">&#9733;</span>
                 <span class="star-score-badge" id="badge_${esc(k.id)}"></span>
             </div>
-            <div class="star-hint-bar" id="hint_${esc(k.id)}">Arahkan kursor / ketuk bintang untuk melihat panduan skor.</div>
-            <div class="rubric-drawer" id="rubric_${esc(k.id)}">
-                <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1 px-1">Panduan Penilaian (Klik baris untuk memilih skor)</div>
-                ${rubricRowsHtml}
-            </div>
+            <div class="star-hint-bar" id="hint_${esc(k.id)}">${esc(rubric.summary || '★3 Sesuai standar · ★5 Melampaui ekspektasi')}</div>
         </div>`;
     }).join('');
 
     initDynamicStars();
     updateLiveAssessmentSummary();
-}
-
-function selectRatingFromRubric(kriteriaId, val) {
-    const group = document.querySelector(`.stars[data-name="${kriteriaId}"]`);
-    if (group) {
-        setStarRating(group, val);
-    }
 }
 
 function updateStarHintBar(kriteriaId, val) {
@@ -2161,7 +2145,7 @@ function updateStarHintBar(kriteriaId, val) {
     if (numericVal > 0) {
         hintEl.innerHTML = `<strong>★ ${numericVal}/5:</strong> ${esc(rubric[numericVal] || '')}`;
     } else {
-        hintEl.textContent = 'Arahkan kursor / ketuk bintang untuk melihat panduan skor.';
+        hintEl.textContent = rubric.summary || '★3 Sesuai standar · ★5 Melampaui ekspektasi';
     }
 }
 
@@ -2233,11 +2217,6 @@ function setStarRating(group, val) {
             badge.classList.remove('show');
         }
     }
-
-    // Highlight pilihan di rubric drawer
-    document.querySelectorAll(`.rubric-row[data-rubric-for="${name}"]`).forEach(row => {
-        row.classList.toggle('selected', parseInt(row.dataset.val) === numericVal);
-    });
 
     updateStarHintBar(name, numericVal);
     updateLiveAssessmentSummary();
