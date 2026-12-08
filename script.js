@@ -1697,10 +1697,13 @@ function openModal(vendorName, period = null) {
     // Auto-suggest rating ketepatan waktu berdasarkan selisih hari PO (pas waktu = 3★, lebih cepat = 5★)
     try {
         if (timelinessInfo && timelinessInfo.suggestedStars > 0 && ratings) {
-            const timeKey = Object.keys(ratings).find(k =>
-                k.toLowerCase().includes('ketepatanwaktu') ||
-                k.toLowerCase().includes('ketepatan_waktu')
-            );
+            const timeKey = Object.keys(ratings).find(k => {
+                const starsEl = document.querySelector(`.stars[data-name="${k}"]`);
+                const lbl = (starsEl ? (starsEl.dataset.label || '') : k).toLowerCase();
+                return (lbl.includes('ketepatan') && lbl.includes('waktu')) ||
+                       k.toLowerCase().includes('ketepatanwaktu') ||
+                       k.toLowerCase().includes('ketepatan_waktu');
+            });
             if (timeKey) {
                 autoSuggestRating(timeKey, timelinessInfo.suggestedStars);
             }
@@ -1873,6 +1876,13 @@ const RUBRIC_CATALOG = {
         4: 'Lebih kompetitif dari rata-rata pasar / termin pembayaran fleksibel',
         5: 'Harga terbaik + diskon, bonus, gratis ongkir, atau TOP panjang'
     },
+    financial: {
+        1: 'Wajib bayar tunai/DP 100% di muka & syarat pembayaran sangat kaku',
+        2: 'Tempo pembayaran sangat singkat (< 7 hari) atau kurang stabil',
+        3: 'Tempo pembayaran standar (TOP 14–30 hari) sesuai ketentuan umum',
+        4: 'Tempo pembayaran cukup panjang (TOP 30–45 hari) & finansial stabil',
+        5: 'Sangat fleksibel (TOP ≥ 45–60 hari) & kapasitas finansial sangat kuat'
+    },
     pelayanan: {
         1: 'Sulit dihubungi (> 2 hari kerja tanpa respon)',
         2: 'Respon lambat (> 24 jam) / harus di-follow up berkali-kali',
@@ -1918,7 +1928,10 @@ function getCriteriaRubric(k) {
 
     const text = `${(k && k.id) || ''} ${(k && k.kriteria) || ''} ${(k && k.deskripsi) || ''}`.toLowerCase();
 
-    if (text.includes('ketepatan') || text.includes('waktu') || text.includes('jadwal') || text.includes('timeline')) {
+    if (text.includes('financial') || text.includes('finansial') || text.includes('tempo') || text.includes('pembayaran')) {
+        return RUBRIC_CATALOG.financial;
+    }
+    if (text.includes('ketepatan') || text.includes('jadwal') || text.includes('timeline') || (text.includes('waktu') && !text.includes('tempo'))) {
         return RUBRIC_CATALOG.waktu;
     }
     if (text.includes('garansi') || text.includes('purna jual') || text.includes('pemeliharaan')) {
